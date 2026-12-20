@@ -1,0 +1,196 @@
+<p align="center">
+  <img src="chaichai/assets/chaichai_avatar.jpg" width="124" alt="柴柴 ChaiChai" />
+</p>
+
+<h1 align="center">柴柴 · ChaiChai</h1>
+
+<p align="center">
+  混在 Telegram 群里的熟人柴犬群友，不是一问一答的客服机器人。
+</p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-3.9%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.9+" />
+  <img src="https://img.shields.io/badge/Dependencies-0_(Pure_Stdlib)-2E7D32?style=flat-square" alt="Zero Dependencies" />
+  <img src="https://img.shields.io/badge/SQLite-FTS5-003B57?style=flat-square&logo=sqlite&logoColor=white" alt="SQLite FTS5" />
+  <img src="https://img.shields.io/badge/Telegram-Bot_API-26A5E4?style=flat-square&logo=telegram&logoColor=white" alt="Telegram Bot API" />
+  <img src="https://img.shields.io/badge/LLM-OpenAI_Compatible-111827?style=flat-square&logo=openai&logoColor=white" alt="OpenAI Compatible" />
+  <img src="https://img.shields.io/badge/Docker-Ready-2496ED?style=flat-square&logo=docker&logoColor=white" alt="Docker Ready" />
+  <img src="https://img.shields.io/badge/License-MIT-D97706?style=flat-square" alt="MIT License" />
+</p>
+
+---
+
+## 为什么要自己写一个
+
+大多数 Telegram 群聊机器人进群之后都有一股浓重的「值班客服味」：不 `@` 它绝不吭声，一 `@` 它就端着架子回一段「这是一个很好的问题！主要有以下三点……希望对你有帮助」；群里前两天刚聊透的技术方案和老梗，过一会儿再提又得重头解释；想给它添个小功能，还得改代码、配正则、让群友背 `/xxx` 的指令格式。
+
+柴柴是照着「真人群友」的习惯写的：
+
+- 平时在群里安静听大家水群，把有价值的讨论结论、老梗黑话和常驻群友的说话脾气慢慢记进本地 SQLite；
+- 碰到自己能答上来的问题或刚好能接一嘴的话茬就简短搭句话，刚聊起来的时候不用反复 `@` 也能顺着往下接；
+- 想让它学个新活儿，不用写代码也不用规定命令词，直接在群里拿大白话交代一句就行。
+
+整个项目只用了 Python 标准库和内置 SQLite，没有 `requirements.txt`，自带一个单文件 Web 管理后台。拷到任何装了 Python 的机器上，填好 Bot Token 和任意 OpenAI 兼容模型接口就能直接跑起来。
+
+---
+
+## 它在群里是怎么聊天的
+
+### 1. 去掉大模型套话，看场合接话
+
+输出层专门清理了常见的废话开场（「好的没问题」「很高兴为您解答」）、生硬的分点八股和客服式礼貌收尾，群聊里默认用短句说人话。
+
+柴柴刚回过你的话后 90 秒内，你顺着追问不用再 `@` 它；但如果你这条消息是在回复其他群友或者 `@` 别人，它会自动闭嘴不抢话。嫌它话密或者太闷，在群里直接说一句 `柴柴 安静点` 或 `柴柴 活跃点`（或发 `/ccvibe`）就能随时切档位。
+
+### 2. 不用起指令名，一句话现场教本事
+
+不需要按死板格式填参数，也不用强行给技能编一个 `/命令名`。直接在群里跟它说：
+
+```text
+群友 A：柴柴 学个本事，用阴阳怪气不带脏字的方式吐槽损人
+柴柴：学会啦！以后想用直接喊我（比如「柴柴 损他」）就行～
+
+群友 A：（回复群友 B）柴柴 损他
+柴柴：这思路真是清奇得让人舍不得打断，一般人想破头也绕不出这么漂亮的弯子。
+```
+
+除了纯对话技能，也可以教它先联网查资料再整理回答（例如 `柴柴 学个技能：搜今天最新的科技新闻挑三条用大白话聊聊`），或者设成固定口令回复。学完之后它会自动提炼简称、发散日常口语同义词并写入对话上下文，群友说 `柴柴 损他`、`柴柴 阴阳两句`、`你试试柴柴` 都能直接触发。
+
+### 3. 跨全历史蒸馏记忆，不是「只截最近几十句」
+
+很多群聊记忆方案只把最近百来条消息塞进上下文，群里一热闹，早期的技术排障结论和建群老梗很快就被冲没了。柴柴把记忆拆成两层跑在后台：
+
+- **增量提炼与全历史回溯**：从第一条群消息开始按游标正向追赶，同时对存量老群做跨纪元回溯（`social_backfill_cursor`），筛掉日常水词，把有前因后果的事实结论（`fact`）、实操攻略（`playbook`）、群内老梗（`lore`）、群共识（`consensus`）以及每位群友的性格画像落盘。
+- **分桶提纯与本群总纲**：按时间轴分小桶归并重复碎片，早、中、近期分层抽样合成一份「本群灵魂总纲」（可通过 `/ccdistill` 或后台异步触发，带实时进度轮询）。存储层对 `lore / playbook / consensus` 和多次被提及的长期记忆加了硬护栏，不会被淘汰逻辑误删。
+- **印象透明可改**：群友发 `/ccme` 就能看到柴柴对自己的画像和记录依据；哪条记偏了，直接发 `/ccme 别记我熬夜` 就能当场抹掉并永久锁进纠偏黑名单。不同群之间的记忆严格隔离，不会串群泄密。
+
+### 4. 多轮联网查证与链接直读
+
+问实时资讯、开源项目或拿不准的细节时，会自动换关键词补搜交叉核对；群里丢进来的网页或 GitHub 仓库链接，能直接抓取正文和 `README` 参与讨论。
+
+默认使用免 Key 的 DuckDuckGo 搜索，也支持在后台切换到自建 SearXNG、Tavily 或 Brave Search。网页抓取器在 DNS 解析和 Socket 连接阶段都做了严格校验，自动拦截本机回环、局域网段、云厂商元数据地址与不安全重定向，防止 SSRF 内网探测。
+
+---
+
+## 群聊工具与日常玩法
+
+| 场景 | 群里怎么用 | 说明 |
+| :--- | :--- | :--- |
+| 爬楼总结 | `/ccrecap` 或 `帮我爬楼` / `群里刚聊啥了` | 按话题梳理争论脉络与结论，带高光原话与原消息跳转链接，支持每日定时群报 |
+| 活跃统计 | `/ccstats` 或 `今日龙王` | 当天群聊水王排行、发言时段分布与热议词统计 |
+| 四视图天气 | `/ccweather 杭州` 或 `杭州明天冷不冷` | 内置全国省市区县离线字典，支持实况 / 逐小时 / 7 天预报 / 生活指数原地切换 |
+| 海龟汤主持 | `/ccsoup` 或 `来碗海龟汤` | 内置大体量离线题库 + AI 裁判主持，群友直接回复汤面提问（是 / 否 / 无关），破案奖励骨头 |
+| 怪谈故事 | `/ccstory [主题]` 或 `讲个鬼故事` | 悬疑微恐短篇生成，模型超时自动回退内置故事集 |
+| 看图与生图 | 回复图片发 `/ccdiag` / `柴柴 画一只宇航员柴犬` | 多模态截图排障识图、基于参考形象的一致性生图（需对应模型接口支持） |
+| 骨头与群活动 | `签到` / `/ccshop` / `/ccraffle` / `/ccpoll` / `/ccquote` | 骨头积分跨群互通；支持本地卡密自动发码与人工奖品小卖部、群抽奖、投票与群友金句墙 |
+| 自定义知识库 | 放入 `chaichai/knowledge/*.md` 或后台在线编辑 | 基于 SQLite FTS5 分块全文检索，群内也可用 `/cclearn` 随时补充问答条目 |
+
+---
+
+## 内置 Web 管理后台
+
+项目内置了一个单文件 Web 控制台（默认监听 `127.0.0.1:8096`），不需要安装 Node.js 或编译前端资源：
+
+- 在线切换或自定义多套人设提示词，热修改大模型、联网搜索源与生图参数（保存即生效，无需重启进程）；
+- 按群独立配置发言活跃度、日报开关、欢迎词和各项娱乐功能开关；
+- 可视化检索、增删各群的全历史蒸馏记忆、群灵魂总纲、群友画像与动态学会的技能；
+- 在线编辑 Markdown 知识库文档、上架骨头商店卡密商品、配置定时群播报，以及一键导出 SQLite 完整快照备份。
+
+首次打开后台页面时会引导设置管理员密码（PBKDF2-HMAC-SHA256 哈希落库）。如果还没申请好 Bot Token，也可以先用 `python3 -m chaichai --admin-only` 单独拉起后台网页，在界面里慢慢填配置。
+
+---
+
+## 快速部署
+
+### 方式一：直接用 Python 运行（零依赖，无需 `pip install`）
+
+环境要求：Python 3.9 及以上（推荐 Python 3.11+，内置 `sqlite3` 支持 FTS5）。
+
+```bash
+cp .env.example .env
+# 编辑 .env，至少填入 TELEGRAM_BOT_TOKEN、OWNER_TG_IDS 和 LLM_* 三项模型配置
+
+# 自检配置与知识库索引状态
+python3 -m chaichai --check
+
+# 正式启动（同时拉起 Telegram 轮询与 Web 管理后台）
+python3 -m chaichai
+```
+
+### 方式二：Docker Compose 部署
+
+```bash
+cp .env.example .env
+# 编辑 .env 填入配置后一键后台启动，SQLite 数据持久化在 ./data 目录
+docker compose up -d
+```
+
+### 方式三：Systemd 常驻服务
+
+仓库内提供了现成的单元文件模板 `systemd/chaichai.service`：
+
+```bash
+sudo cp systemd/chaichai.service /etc/systemd/system/chaichai.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now chaichai
+sudo journalctl -u chaichai -f
+```
+
+### 核心环境变量一览
+
+完整字段见 `.env.example`，最常用的几项如下：
+
+| 变量名 | 必填 | 说明 |
+| :--- | :--- | :--- |
+| `TELEGRAM_BOT_TOKEN` | 是 | 从 `@BotFather` 获取的机器人 Token（记得在 BotFather 里关闭 Group Privacy 才能让柴柴旁听群聊与爬楼） |
+| `OWNER_TG_IDS` | 建议 | 主人的 Telegram 数字 ID（逗号分隔），拥有群管理、核销奖品与最高纠偏权限 |
+| `LLM_BASE_URL` | 是 | OpenAI 兼容接口地址，例如 `https://api.openai.com/v1`、DeepSeek、OpenRouter 或本地 Ollama |
+| `LLM_API_KEY` | 是 | 模型 API Key |
+| `LLM_MODEL` | 是 | 主对话与蒸馏模型名称（如 `gpt-4o-mini`、`deepseek-chat` 等） |
+| `LLM_GATE_MODEL` | 否 | 可选轻量门控模型，专门负责主动搭腔判定以节省开销；留空则复用 `LLM_MODEL` |
+| `WEB_SEARCH_PROVIDER` | 否 | 默认 `auto`（免 Key 走 DuckDuckGo），可选 `searxng` / `tavily` / `bocha` |
+| `CAIYUN_API_TOKEN` | 否 | 可选彩云天气 Token（补充分钟级降水提示）；留空默认走免 Key 的 Open-Meteo |
+| `CHAICHAI_ADMIN_PORT` | 否 | Web 管理后台监听端口，默认 `8096`（建议配合 Nginx / Caddy 反代并开启 HTTPS） |
+
+---
+
+## 目录结构与测试
+
+```text
+.
+├── chaichai/
+│   ├── __main__.py          # CLI 入口（支持 --check / --search / --admin-only / --digest-now）
+│   ├── bot.py               # 消息主循环、对话上下文组装与管理命令
+│   ├── gate.py              # 发言门控、90s 免 @ 续聊窗口与主动搭腔限频
+│   ├── human_soul.py        # 去 AI 套话清洗器与真人群友表达准则
+│   ├── social_memory.py     # 双阶段全历史群聊记忆学习、跨纪元回溯与灵魂总纲蒸馏
+│   ├── skill_learner.py     # 免定义指令名的自然语言学本事、口语同义词扩展与执行器
+│   ├── web_search.py        # 多轮联网搜索、网页/GitHub 正文直读与 SSRF 防护
+│   ├── recap_engine.py      # 群聊爬楼总结、活跃度统计与每日定时群报
+│   ├── storage.py           # SQLite 存储层（WAL 模式、迁移与长期记忆保护护栏）
+│   ├── kb.py                # Markdown 分块索引与 SQLite FTS5 全文检索
+│   ├── admin_web.py         # 内置 HTTP 管理服务与鉴权接口
+│   ├── admin_ui.html        # 单文件原生 Web 管理控制台前端
+│   ├── bot_extensions.py    # 多模态看图、每日签到、骨头榜、金句墙与定时播报
+│   ├── bot_extensions_v2.py # 四视图天气、骨头小卖部、群抽奖、投票与打赏
+│   ├── turtle_soup*.py      # AI 海龟汤主持人与内置离线题库
+│   ├── horror_story.py      # 悬疑微恐故事生成与离线回退集
+│   └── assets/              # 柴柴头像与全国离线省市区县字典
+├── systemd/chaichai.service # Systemd 守护进程配置模板
+├── tests/                   # 独立端到端单元测试套件
+├── Dockerfile
+├── docker-compose.yml
+└── .env.example
+```
+
+运行内置单元测试：
+
+```bash
+python3 -m unittest discover -s tests -p "test_*.py" -v
+```
+
+---
+
+## 开源协议
+
+本项目基于 [MIT License](LICENSE) 开源。

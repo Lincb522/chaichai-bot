@@ -1,0 +1,17 @@
+[Unit]
+Description=ChaiChai — Open-Source AI Group Buddy Telegram Bot & Web Admin
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=chaichai
+Group=chaichai
+WorkingDirectory=/opt/chaichai
+EnvironmentFile=/etc/chaichai/chaichai.env
+ExecStart=/usr/bin/python3 -m chaichai --log-level INFO
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
