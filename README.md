@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="chaichai/assets/logo.jpg" width="124" alt="柴柴 ChaiChai" />
+  <img src="chaichai/assets/logo.png" width="124" alt="柴柴 ChaiChai" />
 </p>
 
 <h1 align="center">柴柴 · ChaiChai</h1>
