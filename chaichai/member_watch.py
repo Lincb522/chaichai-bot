@@ -986,6 +986,7 @@ class ChaiChaiMemberWatchMixin:
         owner_id: int,
         parsed: dict,
         reply_to: dict | None = None,
+        is_true_owner: bool = True,
     ) -> None:
         raw_targets = list(parsed.get("targets") or [])
         if not raw_targets:
@@ -1043,6 +1044,7 @@ class ChaiChaiMemberWatchMixin:
                 "active_hours": str(parsed.get("active_hours") or ""),
                 "roast_prompt": str(parsed.get("roast_prompt") or ""),
                 "cooldown_sec": int(parsed["cooldown_sec"]) if parsed.get("cooldown_sec") is not None else default_cd,
+                "notify_owner_ids": ("" if is_true_owner else str(int(owner_id or 0))),
                 "note": str(parsed.get("note") or ""),
                 "enabled": True,
                 "created_by": owner_id,
@@ -1117,11 +1119,13 @@ class ChaiChaiMemberWatchMixin:
         target_arg: str,
         reply_to: dict | None = None,
         entities: list[dict] | None = None,
+        is_true_owner: bool = True,
     ) -> None:
         removed_items: list[dict] = []
+        cb_filter = None if is_true_owner else int(owner_id or 0)
         # 1) 优先处理被 text_mention 艾特的对象
         for em in _extract_entity_mentions(entities, bot_id=getattr(self, "bot_id", None), bot_username=getattr(self, "bot_username", "")):
-            r = self.storage.delete_member_watch(target_user_id=em["user_id"], target_username=em["username"])
+            r = self.storage.delete_member_watch(target_user_id=em["user_id"], target_username=em["username"], created_by=cb_filter)
             if r:
                 removed_items.append(r)
 
@@ -1134,14 +1138,14 @@ class ChaiChaiMemberWatchMixin:
                 if p.strip()
             ]
             for p in pieces[:10]:
-                r = self.storage.delete_member_watch(query=p)
+                r = self.storage.delete_member_watch(query=p, created_by=cb_filter)
                 if r and all(x["id"] != r["id"] for x in removed_items):
                     removed_items.append(r)
         elif not removed_items and isinstance(reply_to, dict) and reply_to:
             rf = reply_to.get("from") or {}
             uid = int(rf.get("id") or 0)
             uname = str(rf.get("username") or "").strip().lstrip("@").lower()
-            r = self.storage.delete_member_watch(target_user_id=uid, target_username=uname)
+            r = self.storage.delete_member_watch(target_user_id=uid, target_username=uname, created_by=cb_filter)
             if r:
                 removed_items.append(r)
 
@@ -1176,8 +1180,11 @@ class ChaiChaiMemberWatchMixin:
         message_id: int,
         thread_id: int | None,
         owner_id: int,
+        is_true_owner: bool = True,
     ) -> None:
         watches = self.storage.list_member_watches(enabled_only=False)
+        if not is_true_owner:
+            watches = [w for w in watches if int(w.get("created_by") or 0) == int(owner_id or 0)]
         ct_map = {int(g["chat_id"]): str(g.get("title") or "") for g in self.storage.list_chat_settings()}
         body = format_watch_list_html(watches, ct_map, self.tz)
         self._reply_watch_privately(
@@ -1251,19 +1258,21 @@ class ChaiChaiMemberWatchMixin:
         is_owner: bool,
         reply_to: dict | None,
         entities: list[dict] | None = None,
+        username: str = "",
     ) -> bool:
         if cmd not in {"watch", "unwatch", "spy", "track", "stalk", "whois"}:
             return False
-        if not is_owner:
+        can_watch = bool(is_owner or (hasattr(self, "_has_perm") and self._has_perm(user_id=user_id, username=username, chat_id=chat_id, perm="watch")))
+        if not can_watch:
             if chat_type == "private":
-                self.api.send_message(chat_id, "群友监视与跨群查档案功能仅限柴柴主人使用哦～", reply_to_message_id=(message_id or None))
+                self.api.send_message(chat_id, "群友监视与跨群查档案功能仅限柴柴主人或已授权成员使用哦～", reply_to_message_id=(message_id or None))
             return True
 
         clean_arg = str(arg or "").strip()
         if cmd == "watch":
             if (not clean_arg and not (isinstance(reply_to, dict) and reply_to) and not entities) or clean_arg.lower() in {"list", "ls", "列表", "名单"}:
                 self._handle_watch_list(
-                    chat_id=chat_id, chat_type=chat_type, message_id=message_id, thread_id=thread_id, owner_id=user_id
+                    chat_id=chat_id, chat_type=chat_type, message_id=message_id, thread_id=thread_id, owner_id=user_id, is_true_owner=is_owner
                 )
                 return True
             parsed = _extract_target_and_options(
@@ -1282,6 +1291,7 @@ class ChaiChaiMemberWatchMixin:
                 owner_id=user_id,
                 parsed=parsed,
                 reply_to=reply_to,
+                is_true_owner=is_owner,
             )
             return True
 
@@ -1295,6 +1305,7 @@ class ChaiChaiMemberWatchMixin:
                 target_arg=clean_arg,
                 reply_to=reply_to,
                 entities=entities,
+                is_true_owner=is_owner,
             )
             return True
 
@@ -1324,14 +1335,16 @@ class ChaiChaiMemberWatchMixin:
         is_owner: bool,
         reply_to: dict | None,
         entities: list[dict] | None = None,
+        username: str = "",
     ) -> bool:
-        """主人私聊或 @柴柴 的自然口语监视指令处理（非主人绝不响应，支持艾特多人与 text_mention）。"""
-        if not is_owner:
+        """主人或被授予 watch 权限的群友自然口语监视指令处理（未授权绝不响应）。"""
+        can_watch = bool(is_owner or (hasattr(self, "_has_perm") and self._has_perm(user_id=user_id, username=username, chat_id=chat_id, perm="watch")))
+        if not can_watch:
             return False
         has_reply = bool(isinstance(reply_to, dict) and reply_to)
         if extract_watch_list_intent(text):
             self._handle_watch_list(
-                chat_id=chat_id, chat_type=chat_type, message_id=message_id, thread_id=thread_id, owner_id=user_id
+                chat_id=chat_id, chat_type=chat_type, message_id=message_id, thread_id=thread_id, owner_id=user_id, is_true_owner=is_owner
             )
             return True
         rem_target = extract_watch_remove_intent(text, has_reply=has_reply)
@@ -1345,6 +1358,7 @@ class ChaiChaiMemberWatchMixin:
                 target_arg=rem_target,
                 reply_to=reply_to,
                 entities=entities,
+                is_true_owner=is_owner,
             )
             return True
         add_spec = extract_watch_add_intent(
@@ -1364,6 +1378,7 @@ class ChaiChaiMemberWatchMixin:
                 owner_id=user_id,
                 parsed=add_spec,
                 reply_to=reply_to,
+                is_true_owner=is_owner,
             )
             return True
         dossier_q = extract_dossier_intent(text, has_reply=has_reply)

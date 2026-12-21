@@ -365,6 +365,7 @@ const ICONS = {
   receipt: '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>',
   brain: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 4.44-1.04Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-4.44-1.04Z"/></svg>',
   eye: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>',
+  key: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>',
   x: '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
 };
 
@@ -375,6 +376,7 @@ const NAV_ITEMS = [
   { id: 'kb', label: '知识库管理', desc: '在线编辑 自定义 Markdown 知识文档、动态 FAQ 与检索测试', icon: 'kb' },
   { id: 'social', label: '群友画像与记忆', desc: '平时默默学习大家聊的干货黑话，并了解每位群友的性格特征与说话方式', icon: 'brain' },
   { id: 'watch', label: '群友监视', desc: '跨全群追踪目标群友发言、改名与进退群异动，支持暗中私聊报信、群内整活与跨群查水表', icon: 'eye' },
+  { id: 'permissions', label: '权限授权', desc: '动态给指定群友开通或收回换人设、监视、活跃度静音、爬楼、技能与活动主持权限', icon: 'key' },
   { id: 'groups', label: '群组与规则', desc: '单群精细开关、人设覆盖、入群欢迎、关键词秒回与违禁词拦截', icon: 'groups' },
   { id: 'extensions', label: '能力扩展', desc: '多模态视觉探测、骨头商店兑奖、群抽奖、定时播报与金句骨头榜', icon: 'plug' },
   { id: 'image', label: '生图配置', desc: 'AI 绘图模型、风格预设、润色、配额防刷与在线试画预览', icon: 'image' },
@@ -690,6 +692,10 @@ async function loadSection(sec, refresh = false) {
       state.watchData = await req('GET', '/api/watch/overview');
       state.groups = state.watchData.groups || state.groups;
       renderWatch();
+    } else if (sec === 'permissions') {
+      state.permData = await req('GET', '/api/permissions');
+      state.groups = state.permData.groups || state.groups;
+      renderPermissions();
     } else if (sec === 'groups') {
       const [gRes, rRes, pRes, sRes, skRes] = await Promise.all([
         req('GET', '/api/groups'),
@@ -4949,6 +4955,202 @@ async function filterMemberDossier(userId, chatId) {
     const res = await req('GET', `/api/watch/dossier?${qs.join('&')}`);
     state.watchDossier = res.dossier;
     renderWatch();
+  } catch (err) { toast(err.message, 'err'); }
+}
+
+function renderPermissions() {
+  const data = state.permData || { catalog: [], grants: [], groups: [], known_members: [] };
+  const catalog = data.catalog || [];
+  const grants = data.grants || [];
+  const groups = data.groups || [];
+  const known = data.known_members || [];
+  const grpMap = {};
+  groups.forEach((g) => { grpMap[String(g.chat_id)] = g.title || String(g.chat_id); });
+
+  const memberOpts = ['<option value="">— 从已知群友一键填充 —</option>'].concat(
+    known.map((m) => {
+      const lbl = `${m.user_name || ('用户' + m.user_id)}${m.username ? ' (@' + m.username + ')' : ''} [${m.user_id}]`;
+      return `<option value="${m.user_id}" data-un="${esc(m.username || '')}" data-nm="${esc(m.user_name || '')}">${esc(lbl)}</option>`;
+    })
+  ).join('');
+
+  const groupOpts = ['<option value="0">全群通用（柴柴所在的全部群）</option>'].concat(
+    groups.map((g) => `<option value="${g.chat_id}">仅限群：${esc(g.title || g.chat_id)}</option>`)
+  ).join('');
+
+  const permChecks = catalog.map((p) => `
+    <label style="display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--panel-2);cursor:pointer">
+      <input type="checkbox" name="perm_key" value="${esc(p.key)}" style="margin-top:3px">
+      <div>
+        <div style="font-weight:600;font-size:13px">${esc(p.label)}</div>
+        <div class="muted" style="font-size:12px;margin-top:2px">${esc(p.desc)}</div>
+      </div>
+    </label>
+  `).join('');
+
+  const rowsHtml = !grants.length
+    ? `<div class="empty-state">当前尚未给其他群友开通额外权限。<br><span class="muted" style="font-size:12px">你可以直接在群里说：<code>柴柴 给 @小明 开通换人设和监视权限</code> 或在上方直接勾选开通。</span></div>`
+    : grants.map((g) => {
+        const scid = Number(g.scope_chat_id || 0);
+        const scLbl = scid === 0 ? '全群通用' : `仅限群：${g.scope_chat_title || grpMap[String(scid)] || scid}`;
+        const pSet = new Set(g.perms || []);
+        const pills = catalog.map((c) => {
+          const on = pSet.has(c.key);
+          return `<button type="button" class="btn btn-sm ${on ? 'btn-primary' : 'btn-ghost'}" style="padding:3px 9px;font-size:12px" onclick="toggleGrantPerm(${g.id}, '${esc(c.key)}')">${on ? '✓ ' : '+ '}${esc(c.short)}</button>`;
+        }).join('');
+        return `
+          <div style="padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--panel-2);margin-bottom:10px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+              <div>
+                <span style="font-weight:700;font-size:14px">${esc(g.user_name || ('用户' + g.user_id))}</span>
+                ${g.username ? `<span class="muted" style="margin-left:6px">@${esc(g.username)}</span>` : ''}
+                ${g.user_id ? `<code style="margin-left:6px;font-size:11px">${g.user_id}</code>` : ''}
+                <span class="badge" style="margin-left:8px">${esc(scLbl)}</span>
+              </div>
+              <button type="button" class="btn btn-sm btn-danger" onclick="deleteGrant(${g.id}, '${esc(g.user_name || g.username || g.user_id)}')">收回全部</button>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${pills}</div>
+            ${g.note ? `<div class="muted" style="font-size:12px;margin-top:8px">备注：${esc(g.note)}</div>` : ''}
+          </div>
+        `;
+      }).join('');
+
+  $('#main-content').innerHTML = `
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3 class="card-title">新增 / 更新群友授权</h3>
+          <div class="card-sub">也可直接在聊天里对柴柴说「柴柴 给 @某人 开通权限」「给老王开通换人设和监视权限」「收回 @某人 权限」；被授权群友不可转授权、不可改全局默认人设或后台密钥</div>
+        </div>
+      </div>
+      <form id="perm-form" onsubmit="submitPermForm(event)">
+        <div class="grid-3" style="gap:10px;margin-bottom:12px">
+          <div class="field">
+            <label>快速选已知群友</label>
+            <select class="select" id="perm-known-sel" onchange="fillPermFromKnown(this)">${memberOpts}</select>
+          </div>
+          <div class="field">
+            <label>用户 ID（数字，优先精准锁定）</label>
+            <input class="input" id="perm-uid" placeholder="例如 123456789">
+          </div>
+          <div class="field">
+            <label>@用户名（可选）</label>
+            <input class="input" id="perm-un" placeholder="例如 xiaoming">
+          </div>
+        </div>
+        <div class="grid-3" style="gap:10px;margin-bottom:12px">
+          <div class="field">
+            <label>展示昵称</label>
+            <input class="input" id="perm-nm" placeholder="例如 小明">
+          </div>
+          <div class="field">
+            <label>生效范围</label>
+            <select class="select" id="perm-scope">${groupOpts}</select>
+          </div>
+          <div class="field">
+            <label>备注（可选）</label>
+            <input class="input" id="perm-note" placeholder="例如 副群管">
+          </div>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <span style="font-weight:600;font-size:13px">勾选要开通的权限项</span>
+          <div style="display:flex;gap:8px">
+            <button type="button" class="btn btn-sm btn-ghost" onclick="setAllPermChecks(true)">全选（全套群管）</button>
+            <button type="button" class="btn btn-sm btn-ghost" onclick="setAllPermChecks(false)">清空勾选</button>
+          </div>
+        </div>
+        <div class="grid-2" style="gap:8px;margin-bottom:14px">${permChecks}</div>
+        <button type="submit" class="btn btn-primary">${ICONS.save}<span>保存并立即生效</span></button>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <h3 class="card-title">当前已授权群友（${grants.length}）</h3>
+          <div class="card-sub">直接点击每个权限标签即可实时开启或关闭对应能力</div>
+        </div>
+        <button type="button" class="btn btn-sm btn-ghost" onclick="loadSection('permissions')">刷新</button>
+      </div>
+      ${rowsHtml}
+    </div>
+  `;
+}
+
+function fillPermFromKnown(sel) {
+  const opt = sel.options[sel.selectedIndex];
+  if (!opt || !opt.value) return;
+  $('#perm-uid').value = opt.value;
+  $('#perm-un').value = opt.getAttribute('data-un') || '';
+  $('#perm-nm').value = opt.getAttribute('data-nm') || '';
+}
+
+function setAllPermChecks(checked) {
+  document.querySelectorAll('#perm-form input[name="perm_key"]').forEach((el) => { el.checked = !!checked; });
+}
+
+async function submitPermForm(ev) {
+  ev.preventDefault();
+  const perms = Array.from(document.querySelectorAll('#perm-form input[name="perm_key"]:checked')).map((el) => el.value);
+  if (!perms.length) { toast('请至少勾选 1 项权限', 'err'); return; }
+  const uid = Number(($('#perm-uid').value || '').trim() || 0);
+  const un = ($('#perm-un').value || '').trim().replace(/^@/, '');
+  const nm = ($('#perm-nm').value || '').trim();
+  if (!uid && !un && !nm) { toast('请先选择群友或填写用户 ID / @用户名', 'err'); return; }
+  try {
+    const res = await req('POST', '/api/permissions', {
+      user_id: uid,
+      username: un,
+      user_name: nm,
+      query: nm,
+      scope_chat_id: Number($('#perm-scope').value || 0),
+      note: ($('#perm-note').value || '').trim(),
+      perms,
+      mode: 'add',
+    });
+    state.permData.grants = res.grants || [];
+    renderPermissions();
+    toast('权限已保存并立即生效');
+  } catch (err) { toast(err.message, 'err'); }
+}
+
+async function toggleGrantPerm(grantId, key) {
+  const g = (state.permData?.grants || []).find((x) => Number(x.id) === Number(grantId));
+  if (!g) return;
+  const cur = new Set(g.perms || []);
+  if (cur.has(key)) cur.delete(key);
+  else cur.add(key);
+  try {
+    if (!cur.size) {
+      const res = await req('DELETE', `/api/permissions/${grantId}`);
+      state.permData.grants = res.grants || [];
+      renderPermissions();
+      toast('已清空该群友全部权限');
+      return;
+    }
+    const res = await req('POST', '/api/permissions', {
+      id: grantId,
+      user_id: g.user_id,
+      username: g.username,
+      user_name: g.user_name,
+      scope_chat_id: g.scope_chat_id,
+      scope_chat_title: g.scope_chat_title,
+      perms: Array.from(cur),
+      mode: 'replace',
+    });
+    state.permData.grants = res.grants || [];
+    renderPermissions();
+    toast('权限已更新');
+  } catch (err) { toast(err.message, 'err'); }
+}
+
+async function deleteGrant(grantId, label) {
+  if (!confirm(`确定收回「${label}」的全部额外权限吗？`)) return;
+  try {
+    const res = await req('DELETE', `/api/permissions/${grantId}`);
+    state.permData.grants = res.grants || [];
+    renderPermissions();
+    toast('已收回全部权限');
   } catch (err) { toast(err.message, 'err'); }
 }
 

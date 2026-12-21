@@ -158,8 +158,10 @@ class ChaiChaiExtensionsV2Mixin:
         self._last_raffle_check_at: float = 0.0
         self._sub_cooldowns: dict[tuple[int, int], float] = {}
 
-    def _is_chat_admin_or_owner(self, chat_id: int, user_id: int, *, is_owner: bool, chat_type: str = "") -> bool:
+    def _is_chat_admin_or_owner(self, chat_id: int, user_id: int, *, is_owner: bool, chat_type: str = "", username: str = "") -> bool:
         if is_owner:
+            return True
+        if hasattr(self, "_has_perm") and self._has_perm(user_id=user_id, username=username, chat_id=chat_id, perm="fun_admin"):
             return True
         if chat_type == "private":
             return False

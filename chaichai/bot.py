@@ -47,6 +47,7 @@ from .image_gen import ImageGenError, ImageGenerator, STYLE_PRESETS
 from .kb import KnowledgeBase
 from .llm import LLMClient, LLMError
 from .persona import GENERAL_SYSTEM_PROMPT, build_help_html, markdown_to_tg_html
+from .permissions import ChaiChaiPermissionMixin
 from .runtime_config import GENERAL_WELCOME_TEMPLATE, RuntimeConfigStore
 from .human_soul import (
     BUDDY_CHIME_SCENE_HINT,
@@ -260,7 +261,7 @@ class _ReplyContextAPI:
             setattr(object.__getattribute__(self, "_raw_api"), name, value)
 
 
-class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMemberWatchMixin, ChaiChaiTurtleSoupMixin, ChaiChaiHorrorStoryMixin):
+class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPermissionMixin, ChaiChaiMemberWatchMixin, ChaiChaiTurtleSoupMixin, ChaiChaiHorrorStoryMixin):
     def __init__(self, config: Config, *, api: TelegramAPI | None = None):
         self.base_config = config
         self.storage = Storage(config.db_path, timezone=config.timezone)
@@ -1861,7 +1862,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
                     "study", "learnreport", "learnmem", "distill", "purify", "me", "fixme",
                     "teach", "addskill", "skills", "skill", "unlearn", "delskill",
                 }
-                admin_cmds = {"chatid", "digest", "setdigest", "setfeedback", "feedbacks", "learn", "forget", "kb", "mute", "unmute", "status", "reloadkb", "persona", "mode", "vibe", "watch", "unwatch", "spy", "track", "stalk", "whois"}
+                admin_cmds = {"chatid", "digest", "setdigest", "setfeedback", "feedbacks", "learn", "forget", "kb", "mute", "unmute", "status", "reloadkb", "persona", "mode", "vibe", "watch", "unwatch", "spy", "track", "stalk", "whois", "perm", "perms", "grant", "revoke", "auth"}
                 can_del = (base_cmd in public_cmds) or (base_cmd in admin_cmds and (is_owner or is_anon_admin))
                 if can_del and (not self.bot_username or t_bot == self.bot_username.lower()):
                     if self.api.delete_message(chat_id, message_id):
@@ -1958,7 +1959,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
                         chat_title=chat_title,
                         message_id=reply_mid or 0,
                         thread_id=thread_id,
-                        is_owner=is_owner or is_anon_admin,
+                        is_owner=bool(is_owner or is_anon_admin or self._has_perm(user_id=user_id, username=username, chat_id=chat_id, perm="recap")),
                         arg=direct_recap,
                     )
                     return
@@ -2015,7 +2016,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
                     thread_id=thread_id,
                     operator_id=user_id,
                     operator_name=user_name,
-                    is_owner=is_owner or is_anon_admin,
+                    is_owner=bool(is_owner or is_anon_admin or self._has_perm(user_id=user_id, username=username, chat_id=chat_id, perm="fun_admin")),
                     arg=soup_settle_arg,
                     reply_to=reply_to,
                     raw_msg=msg,
@@ -2157,7 +2158,21 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
             return
         if decision.action == "reply_direct":
             dq_strip = decision.query.strip()
-            # -0.5 主人自然口语群友监视与跨全群查水表（仅主人可触发，支持艾特多人与 text_mention，暗中规则与档案强走私聊）
+            # -0.75 主人自然口语动态授权 / 撤权 / 查权限（严格仅主人可触发，支持艾特多人、text_mention、昵称与回复）
+            if self._try_handle_permission_natural(
+                text=dq_strip,
+                chat_id=chat_id,
+                chat_type=chat_type,
+                chat_title=chat_title,
+                message_id=eff_mid,
+                thread_id=thread_id,
+                user_id=user_id,
+                is_owner=is_owner,
+                reply_to=reply_to,
+                entities=entities,
+            ):
+                return
+            # -0.5 主人或被授权群友自然口语群友监视与跨全群查水表（支持艾特多人与 text_mention，暗中规则与档案强走私聊）
             if self._try_handle_watch_natural(
                 text=dq_strip,
                 chat_id=chat_id,
@@ -2169,6 +2184,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
                 is_owner=is_owner,
                 reply_to=reply_to,
                 entities=entities,
+                username=username,
             ):
                 return
             # -0.25 自然聊天换人设 / 弹出人设选择按钮卡片
@@ -2184,6 +2200,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
                     is_owner=is_owner,
                     is_anon_admin=is_anon_admin,
                     intent=p_intent,
+                    username=username,
                 )
                 return
             # 0. 自然语言调节群聊搭腔活跃度 / 查看已学技能 / 忘掉技能 / 现场教新指令
@@ -2194,7 +2211,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
                     chat_title=chat_title,
                     message_id=eff_mid,
                     thread_id=thread_id,
-                    is_privileged=bool(is_owner or is_anon_admin),
+                    is_privileged=bool(is_owner or is_anon_admin or self._has_perm(user_id=user_id, username=username, chat_id=chat_id, perm="vibe")),
                     arg=vibe_lv,
                 )
                 return
@@ -2215,7 +2232,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
                     message_id=eff_mid,
                     thread_id=thread_id,
                     user_id=user_id,
-                    is_privileged=bool(is_owner or is_anon_admin),
+                    is_privileged=bool(is_owner or is_anon_admin or self._has_perm(user_id=user_id, username=username, chat_id=chat_id, perm="skills")),
                     is_owner=is_owner,
                     arg=unlearn_trig,
                 )
@@ -2231,7 +2248,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
                         thread_id=thread_id,
                         user_id=user_id,
                         user_name=user_name,
-                        is_privileged=bool(is_owner or is_anon_admin),
+                        is_privileged=bool(is_owner or is_anon_admin or self._has_perm(user_id=user_id, username=username, chat_id=chat_id, perm="skills")),
                         is_owner=is_owner,
                         arg="",
                         parsed_spec=taught_spec,
@@ -2929,7 +2946,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
                 chat_title=chat_title,
                 message_id=message_id,
                 thread_id=thread_id,
-                is_owner=is_owner or is_anon_admin,
+                is_owner=bool(is_owner or is_anon_admin or self._has_perm(user_id=user_id, username=username, chat_id=chat_id, perm="recap")),
                 arg=arg,
             )
             return True
@@ -3030,7 +3047,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
                 thread_id=thread_id,
                 user_id=user_id,
                 user_name=user_name,
-                is_privileged=bool(is_owner or is_anon_admin),
+                is_privileged=bool(is_owner or is_anon_admin or self._has_perm(user_id=user_id, username=username, chat_id=chat_id, perm="skills")),
                 is_owner=is_owner,
                 arg=arg,
                 rt=eff_rt,
@@ -3054,7 +3071,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
                 message_id=message_id,
                 thread_id=thread_id,
                 user_id=user_id,
-                is_privileged=bool(is_owner or is_anon_admin),
+                is_privileged=bool(is_owner or is_anon_admin or self._has_perm(user_id=user_id, username=username, chat_id=chat_id, perm="skills")),
                 is_owner=is_owner,
                 arg=arg,
             )
@@ -3074,7 +3091,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
                 chat_title=chat_title,
                 message_id=message_id,
                 thread_id=thread_id,
-                is_privileged=bool(is_owner or is_anon_admin),
+                is_privileged=bool(is_owner or is_anon_admin or self._has_perm(user_id=user_id, username=username, chat_id=chat_id, perm="vibe")),
                 arg=arg,
             )
             return True
@@ -3091,7 +3108,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
             )
             return True
 
-        if self._try_handle_watch_command(
+        if self._try_handle_permission_command(
             cmd=cmd,
             arg=arg,
             chat_id=chat_id,
@@ -3106,10 +3123,36 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
         ):
             return True
 
+        if self._try_handle_watch_command(
+            cmd=cmd,
+            arg=arg,
+            chat_id=chat_id,
+            chat_type=chat_type,
+            chat_title=chat_title,
+            message_id=message_id,
+            thread_id=thread_id,
+            user_id=user_id,
+            is_owner=is_owner,
+            reply_to=reply_to,
+            entities=(raw_msg.get("entities") or raw_msg.get("caption_entities") or []) if isinstance(raw_msg, dict) else None,
+            username=username,
+        ):
+            return True
+
         owner_cmds = {"digest", "setdigest", "setfeedback", "feedbacks", "learn", "forget", "kb", "mute", "unmute", "status", "reloadkb", "persona", "mode"}
         if cmd not in owner_cmds:
             return False
-        if not is_owner:
+        delegated_cmd_perm = {
+            "persona": "persona",
+            "mute": "vibe",
+            "unmute": "vibe",
+            "digest": "recap",
+        }.get(cmd)
+        has_delegated = bool(
+            delegated_cmd_perm
+            and self._has_perm(user_id=user_id, username=username, chat_id=chat_id, perm=delegated_cmd_perm)
+        )
+        if not is_owner and not has_delegated:
             if is_anon_admin:
                 self.api.send_message(
                     chat_id,
@@ -3144,6 +3187,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
                 is_owner=is_owner,
                 is_anon_admin=is_anon_admin,
                 intent=p_intent,
+                username=username,
             )
             return True
 
@@ -3181,8 +3225,8 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
             no_img = bool(low_parts & {"noimg", "text", "--no-image"})
             force_img = bool(low_parts & {"img", "image", "--image"})
             with_img = False if no_img else (True if force_img else None)
-            send_all = bool(low_parts & {"all", "全部", "groups", "群"})
-            send_dm = bool(low_parts & {"dm", "private", "私聊"})
+            send_all = bool(low_parts & {"all", "全部", "groups", "群"}) and is_owner
+            send_dm = bool(low_parts & {"dm", "private", "私聊"}) and is_owner
             if send_all:
                 targets = self.get_digest_targets()
             elif send_dm:
@@ -4954,16 +4998,20 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
         is_owner: bool,
         is_anon_admin: bool,
         intent: dict,
+        username: str = "",
     ) -> None:
         action = str(intent.get("action") or "pick")
         scope = str(intent.get("scope") or "auto")
         target = str(intent.get("target") or "").strip()
-        is_priv = bool(is_owner or is_anon_admin)
+        is_group = chat_type != "private" and int(chat_id) < 0
+        has_delegated_persona = self._has_perm(user_id=user_id, username=username, chat_id=chat_id, perm="persona")
+        is_priv = bool(is_owner or is_anon_admin or has_delegated_persona)
 
         if action == "pick" or not target:
-            body, markup = self._build_persona_picker_payload(chat_id, chat_type, scope=scope)
+            eff_pick_scope = "group" if (is_group and not is_owner) else scope
+            body, markup = self._build_persona_picker_payload(chat_id, chat_type, scope=eff_pick_scope)
             if not is_priv:
-                body += "\n\n<i>（注：仅主人或管理员可点击按钮切换人设哦～）</i>"
+                body += "\n\n<i>（注：仅主人或已授权成员可点击按钮切换人设哦～）</i>"
             self.api.send_message(
                 chat_id,
                 body,
@@ -4978,13 +5026,24 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
             cur_p = self._effective_persona(chat_id)
             self.api.send_message(
                 chat_id,
-                f"汪～我现在是 <b>{html.escape(str(cur_p.get('name') or '活泼小柴'))}</b>，换人设需要主人或管理员来操作哦！",
+                f"汪～我现在是 <b>{html.escape(str(cur_p.get('name') or '活泼小柴'))}</b>，换人设需要主人或已授权成员来操作哦！",
                 reply_to_message_id=(message_id or None),
                 thread_id=thread_id,
             )
             return
 
-        is_group = chat_type != "private" and int(chat_id) < 0
+        # 安全边界：被授权群友仅允许切换本群人设，绝不允许修改全局默认人设
+        if not is_owner and (not is_group or scope == "global"):
+            if not is_group:
+                self.api.send_message(
+                    chat_id,
+                    "你已获得群内换人设授权，但修改<b>全局默认人设</b>仅限柴柴主人哦～请在对应群里让我换人设即可！",
+                    reply_to_message_id=(message_id or None),
+                    thread_id=thread_id,
+                )
+                return
+            scope = "group"
+
         if target in {"默认", "默认人设", "还原", "恢复", "跟随全局", "原本", "原来的"}:
             if is_group and scope != "global":
                 chosen, scope_lbl = self._apply_persona_switch(
@@ -5035,7 +5094,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
         )
         sub = str(chosen.get("subtitle") or "").strip()
         extra_btns = [{"text": "🎭 选其他人设", "callback_data": f"ps:scope:{'a' if eff_scope == 'global' else 'g'}:0"}]
-        if is_group and eff_scope == "group":
+        if is_group and eff_scope == "group" and is_owner:
             extra_btns.append({"text": "同步设为全局", "callback_data": f"ps:set:a:{chosen['id']}"})
         self.api.send_message(
             chat_id,
@@ -5081,19 +5140,33 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
         if chat_id < 0:
             self._reply_ctx.info = (chat_id, user_name, is_owner)
 
+        if self._try_handle_permission_callback(
+            data=data,
+            cq_id=cq_id,
+            chat_id=chat_id,
+            msg_id=msg_id,
+            user_id=user_id,
+            is_owner=is_owner,
+        ):
+            return
+
         if data.startswith("ps:"):
             chat_obj = msg.get("chat") or {}
             c_type = str(chat_obj.get("type") or ("group" if chat_id < 0 else "private"))
             c_title = str(chat_obj.get("title") or chat_obj.get("username") or "")
-            is_priv = bool(is_owner or self._is_chat_admin_or_owner(chat_id, user_id, is_owner=is_owner, chat_type=c_type))
+            has_persona_perm = self._has_perm(user_id=user_id, username=username, chat_id=chat_id, perm="persona")
+            is_priv = bool(is_owner or has_persona_perm or self._is_chat_admin_or_owner(chat_id, user_id, is_owner=is_owner, chat_type=c_type, username=username))
             if not is_priv:
-                self.api.answer_callback_query(cq_id, "只有主人或群管理员可以帮柴柴换人设哦～", show_alert=True)
+                self.api.answer_callback_query(cq_id, "只有主人或已授权成员可以帮柴柴换人设哦～", show_alert=True)
                 return
             parts = data.split(":", 3)
             act = parts[1] if len(parts) > 1 else ""
             sc_code = parts[2] if len(parts) > 2 else "g"
             val = parts[3] if len(parts) > 3 else ""
             scope = "global" if sc_code == "a" else "group"
+            if scope == "global" and not is_owner:
+                self.api.answer_callback_query(cq_id, "修改全局默认人设仅限柴柴主人哦～你可以在本群切换本群人设！", show_alert=True)
+                return
             if act == "scope":
                 body, markup = self._build_persona_picker_payload(chat_id, c_type, scope=scope)
                 try:

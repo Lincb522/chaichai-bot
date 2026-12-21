@@ -553,6 +553,22 @@ class Storage:
                 );
                 CREATE INDEX IF NOT EXISTS idx_watch_events_time ON watch_events(id DESC);
                 CREATE INDEX IF NOT EXISTS idx_watch_events_uid ON watch_events(target_user_id, id DESC);
+
+                CREATE TABLE IF NOT EXISTS user_permissions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 0,
+                    username TEXT NOT NULL DEFAULT '',
+                    user_name TEXT NOT NULL DEFAULT '',
+                    scope_chat_id INTEGER NOT NULL DEFAULT 0,   -- 0=全群通用，负数=仅指定群
+                    scope_chat_title TEXT NOT NULL DEFAULT '',
+                    perms_json TEXT NOT NULL DEFAULT '[]',
+                    note TEXT NOT NULL DEFAULT '',
+                    granted_by INTEGER NOT NULL DEFAULT 0,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_user_perms_uid ON user_permissions(user_id, scope_chat_id);
+                CREATE INDEX IF NOT EXISTS idx_user_perms_uname ON user_permissions(username, scope_chat_id);
                 """
             )
             # 无损扩展 chat_settings 列（单群精细管理 + 群定位模式 + 真人群友主动搭腔活跃度）
@@ -4904,21 +4920,24 @@ class Storage:
         target_user_id: int = 0,
         target_username: str = "",
         query: str = "",
+        created_by: int | None = None,
     ) -> dict | None:
+        cb_sql = " AND created_by=?" if created_by is not None else ""
+        cb_arg = (int(created_by),) if created_by is not None else ()
         with self.connect() as c:
             row = None
             if watch_id and int(watch_id) > 0:
-                row = c.execute("SELECT * FROM member_watches WHERE id=?", (int(watch_id),)).fetchone()
+                row = c.execute(f"SELECT * FROM member_watches WHERE id=?{cb_sql}", (int(watch_id),) + cb_arg).fetchone()
             if not row and int(target_user_id or 0) > 0:
                 row = c.execute(
-                    "SELECT * FROM member_watches WHERE target_user_id=? ORDER BY id DESC LIMIT 1",
-                    (int(target_user_id),),
+                    f"SELECT * FROM member_watches WHERE target_user_id=?{cb_sql} ORDER BY id DESC LIMIT 1",
+                    (int(target_user_id),) + cb_arg,
                 ).fetchone()
             uname = str(target_username or "").strip().lstrip("@").lower()
             if not row and uname:
                 row = c.execute(
-                    "SELECT * FROM member_watches WHERE lower(target_username)=? ORDER BY id DESC LIMIT 1",
-                    (uname,),
+                    f"SELECT * FROM member_watches WHERE lower(target_username)=?{cb_sql} ORDER BY id DESC LIMIT 1",
+                    (uname,) + cb_arg,
                 ).fetchone()
             q = str(query or "").strip()
             if not row and q:
@@ -4926,16 +4945,16 @@ class Storage:
                 if q_clean.isdigit():
                     num = int(q_clean)
                     row = c.execute(
-                        "SELECT * FROM member_watches WHERE id=? OR target_user_id=? ORDER BY id DESC LIMIT 1",
-                        (num, num),
+                        f"SELECT * FROM member_watches WHERE (id=? OR target_user_id=?){cb_sql} ORDER BY id DESC LIMIT 1",
+                        (num, num) + cb_arg,
                     ).fetchone()
                 if not row:
                     low = q_clean.lower()
                     row = c.execute(
-                        """SELECT * FROM member_watches
-                           WHERE lower(target_username)=? OR lower(target_name)=? OR lower(target_name) LIKE ?
+                        f"""SELECT * FROM member_watches
+                           WHERE (lower(target_username)=? OR lower(target_name)=? OR lower(target_name) LIKE ?){cb_sql}
                            ORDER BY id DESC LIMIT 1""",
-                        (low, low, f"%{low}%"),
+                        (low, low, f"%{low}%") + cb_arg,
                     ).fetchone()
             if not row:
                 return None
@@ -5367,6 +5386,263 @@ class Storage:
             "recent_messages": recent_messages,
             "watch_events": watch_events,
         }
+
+    # ── Dynamic User Permissions (Owner-Delegated Grants) ───
+    @staticmethod
+    def _decode_perm_row(row: sqlite3.Row | dict | None) -> dict | None:
+        if not row:
+            return None
+        d = dict(row)
+        try:
+            raw_p = json.loads(str(d.get("perms_json") or "[]"))
+            perms = [str(x).strip().lower() for x in raw_p if str(x).strip()] if isinstance(raw_p, list) else []
+        except Exception:
+            perms = []
+        d["perms"] = list(dict.fromkeys(perms))
+        return d
+
+    def list_user_permissions(self, *, scope_chat_id: int | None = None, limit: int = 200) -> list[dict]:
+        lim = max(1, min(500, int(limit or 200)))
+        with self.connect() as c:
+            if scope_chat_id is not None:
+                rows = c.execute(
+                    "SELECT * FROM user_permissions WHERE scope_chat_id IN (0, ?) ORDER BY updated_at DESC, id DESC LIMIT ?",
+                    (int(scope_chat_id), lim),
+                ).fetchall()
+            else:
+                rows = c.execute(
+                    "SELECT * FROM user_permissions ORDER BY updated_at DESC, id DESC LIMIT ?",
+                    (lim,),
+                ).fetchall()
+        return [d for r in rows if (d := self._decode_perm_row(r))]
+
+    def get_user_permission_by_id(self, grant_id: int) -> dict | None:
+        with self.connect() as c:
+            row = c.execute("SELECT * FROM user_permissions WHERE id=?", (int(grant_id),)).fetchone()
+        return self._decode_perm_row(row)
+
+    def find_user_permission(
+        self,
+        *,
+        user_id: int = 0,
+        username: str = "",
+        scope_chat_id: int | None = None,
+    ) -> list[dict]:
+        uid = int(user_id or 0)
+        un = str(username or "").strip().lstrip("@").lower()
+        clauses: list[str] = []
+        params: list[Any] = []
+        id_parts: list[str] = []
+        if uid > 0:
+            id_parts.append("user_id=?")
+            params.append(uid)
+        if un:
+            id_parts.append("lower(username)=?")
+            params.append(un)
+        if not id_parts:
+            return []
+        clauses.append("(" + " OR ".join(id_parts) + ")")
+        if scope_chat_id is not None:
+            clauses.append("scope_chat_id=?")
+            params.append(int(scope_chat_id))
+        with self.connect() as c:
+            rows = c.execute(
+                f"SELECT * FROM user_permissions WHERE {' AND '.join(clauses)} ORDER BY scope_chat_id ASC, id DESC",
+                params,
+            ).fetchall()
+        return [d for r in rows if (d := self._decode_perm_row(r))]
+
+    def get_effective_user_permissions(
+        self,
+        *,
+        user_id: int = 0,
+        username: str = "",
+        chat_id: int = 0,
+    ) -> set[str]:
+        uid = int(user_id or 0)
+        un = str(username or "").strip().lstrip("@").lower()
+        cid = int(chat_id or 0)
+        if uid <= 0 and not un:
+            return set()
+        id_parts: list[str] = []
+        params: list[Any] = []
+        if uid > 0:
+            id_parts.append("user_id=?")
+            params.append(uid)
+        if un:
+            id_parts.append("lower(username)=?")
+            params.append(un)
+        with self.connect() as c:
+            if cid < 0:
+                rows = c.execute(
+                    f"SELECT * FROM user_permissions WHERE ({' OR '.join(id_parts)}) AND scope_chat_id IN (0, ?)",
+                    params + [cid],
+                ).fetchall()
+            else:
+                rows = c.execute(
+                    f"SELECT * FROM user_permissions WHERE ({' OR '.join(id_parts)})",
+                    params,
+                ).fetchall()
+            perms: set[str] = set()
+            to_bind: list[int] = []
+            for r in rows:
+                d = self._decode_perm_row(r)
+                if not d:
+                    continue
+                perms.update(d.get("perms") or [])
+                if uid > 0 and int(d.get("user_id") or 0) <= 0 and un and str(d.get("username") or "").lower() == un:
+                    to_bind.append(int(d["id"]))
+            if to_bind and uid > 0:
+                now = time.time()
+                for gid in to_bind:
+                    c.execute(
+                        "UPDATE user_permissions SET user_id=?, updated_at=? WHERE id=? AND user_id<=0",
+                        (uid, now, gid),
+                    )
+        return perms
+
+    def upsert_user_permission(
+        self,
+        *,
+        grant_id: int = 0,
+        user_id: int = 0,
+        username: str = "",
+        user_name: str = "",
+        scope_chat_id: int = 0,
+        scope_chat_title: str = "",
+        perms: list[str] | set[str] | tuple[str, ...],
+        mode: str = "add",
+        note: str = "",
+        granted_by: int = 0,
+    ) -> dict | None:
+        uid = int(user_id or 0)
+        un = str(username or "").strip().lstrip("@").lower()
+        disp = str(user_name or "").strip()[:80]
+        scid = int(scope_chat_id or 0)
+        stitle = str(scope_chat_title or "").strip()[:120]
+        clean_perms = list(dict.fromkeys(str(x).strip().lower() for x in (perms or []) if str(x).strip()))
+        now = time.time()
+        with self.connect() as c:
+            existing = None
+            if int(grant_id or 0) > 0:
+                existing = c.execute("SELECT * FROM user_permissions WHERE id=?", (int(grant_id),)).fetchone()
+            if not existing:
+                if uid > 0:
+                    existing = c.execute(
+                        "SELECT * FROM user_permissions WHERE user_id=? AND scope_chat_id=? LIMIT 1",
+                        (uid, scid),
+                    ).fetchone()
+                if not existing and un:
+                    existing = c.execute(
+                        "SELECT * FROM user_permissions WHERE lower(username)=? AND scope_chat_id=? LIMIT 1",
+                        (un, scid),
+                    ).fetchone()
+            if existing:
+                old = self._decode_perm_row(existing) or {}
+                old_perms = list(old.get("perms") or [])
+                if mode == "replace":
+                    merged = clean_perms
+                elif mode == "remove":
+                    rm = set(clean_perms)
+                    merged = [p for p in old_perms if p not in rm]
+                else:
+                    merged = list(dict.fromkeys(old_perms + clean_perms))
+                if not merged:
+                    c.execute("DELETE FROM user_permissions WHERE id=?", (int(existing["id"]),))
+                    return None
+                final_uid = uid if uid > 0 else int(old.get("user_id") or 0)
+                final_un = un or str(old.get("username") or "").lower()
+                final_name = disp or str(old.get("user_name") or "") or (f"@{final_un}" if final_un else f"用户{final_uid}")
+                final_scid = scid if int(grant_id or 0) > 0 else int(old.get("scope_chat_id") or 0)
+                final_stitle = stitle if final_scid != 0 else ""
+                if final_scid != 0 and not final_stitle:
+                    final_stitle = str(old.get("scope_chat_title") or "")
+                final_note = str(note if note != "" else old.get("note") or "").strip()[:200]
+                c.execute(
+                    """UPDATE user_permissions
+                       SET user_id=?, username=?, user_name=?, scope_chat_id=?, scope_chat_title=?,
+                           perms_json=?, note=?, updated_at=?
+                       WHERE id=?""",
+                    (
+                        final_uid,
+                        final_un,
+                        final_name,
+                        final_scid,
+                        final_stitle,
+                        json.dumps(merged, ensure_ascii=False),
+                        final_note,
+                        now,
+                        int(existing["id"]),
+                    ),
+                )
+                row = c.execute("SELECT * FROM user_permissions WHERE id=?", (int(existing["id"]),)).fetchone()
+                return self._decode_perm_row(row)
+
+            if mode == "remove" or not clean_perms:
+                return None
+            if uid <= 0 and not un:
+                raise ValueError("必须提供群友的 user_id 或 @username")
+            final_name = disp or (f"@{un}" if un else f"用户{uid}")
+            cur = c.execute(
+                """INSERT INTO user_permissions
+                   (user_id, username, user_name, scope_chat_id, scope_chat_title, perms_json, note, granted_by, created_at, updated_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    uid,
+                    un,
+                    final_name,
+                    scid,
+                    stitle if scid != 0 else "",
+                    json.dumps(clean_perms, ensure_ascii=False),
+                    str(note or "").strip()[:200],
+                    int(granted_by or 0),
+                    now,
+                    now,
+                ),
+            )
+            row = c.execute("SELECT * FROM user_permissions WHERE id=?", (int(cur.lastrowid),)).fetchone()
+            return self._decode_perm_row(row)
+
+    def revoke_user_permissions(
+        self,
+        *,
+        user_id: int = 0,
+        username: str = "",
+        scope_chat_id: int | None = None,
+        perms: list[str] | set[str] | None = None,
+    ) -> int:
+        """收回指定用户全部或部分权限，返回受影响记录条数。"""
+        recs = self.find_user_permission(user_id=user_id, username=username, scope_chat_id=scope_chat_id)
+        if not recs:
+            return 0
+        rm_set = {str(x).strip().lower() for x in (perms or []) if str(x).strip()} if perms else None
+        changed = 0
+        now = time.time()
+        with self.connect() as c:
+            for r in recs:
+                gid = int(r["id"])
+                if not rm_set:
+                    c.execute("DELETE FROM user_permissions WHERE id=?", (gid,))
+                    changed += 1
+                else:
+                    old_p = list(r.get("perms") or [])
+                    kept = [p for p in old_p if p not in rm_set]
+                    if len(kept) == len(old_p):
+                        continue
+                    if not kept:
+                        c.execute("DELETE FROM user_permissions WHERE id=?", (gid,))
+                    else:
+                        c.execute(
+                            "UPDATE user_permissions SET perms_json=?, updated_at=? WHERE id=?",
+                            (json.dumps(kept, ensure_ascii=False), now, gid),
+                        )
+                    changed += 1
+        return changed
+
+    def delete_user_permission(self, grant_id: int) -> bool:
+        with self.connect() as c:
+            cur = c.execute("DELETE FROM user_permissions WHERE id=?", (int(grant_id),))
+            return cur.rowcount > 0
 
     # ── Maintenance ──────────────────────────────────────────
     def prune_old_data(self, keep_message_days: int = 30) -> None:

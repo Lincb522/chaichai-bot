@@ -2145,4 +2145,83 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True, "dossier": dossier})
             return
 
+        if method == "GET" and path == "/api/permissions":
+            from .permissions import PERMISSION_CATALOG
+            grants = bot.storage.list_user_permissions(limit=200)
+            groups_p = [g for g in bot.storage.list_chat_settings() if int(g.get("chat_id") or 0) < 0]
+            known_p = bot.storage.search_known_members("", limit=60)
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "catalog": PERMISSION_CATALOG,
+                    "grants": grants,
+                    "groups": groups_p,
+                    "known_members": known_p,
+                },
+            )
+            return
+
+        if method == "POST" and path == "/api/permissions":
+            from .permissions import PERMISSION_MAP
+            body = self._read_json_body()
+            grant_id = int(body.get("id") or 0)
+            uid = int(body.get("user_id") or 0)
+            un = str(body.get("username") or "").strip().lstrip("@").lower()
+            nm = str(body.get("user_name") or "").strip()
+            q_lookup = str(body.get("query") or "").strip()
+            if uid <= 0 and (un or q_lookup):
+                hit = bot.storage.resolve_member_target(un or q_lookup)
+                if hit:
+                    uid = int(hit.get("user_id") or 0)
+                    un = un or str(hit.get("username") or "").strip().lstrip("@").lower()
+                    nm = nm or str(hit.get("user_name") or "").strip()
+            scid = int(body.get("scope_chat_id") or 0)
+            stitle = str(body.get("scope_chat_title") or "").strip()
+            if scid < 0 and not stitle:
+                cs_p = bot.storage.get_chat_settings(scid)
+                stitle = str(cs_p.get("title") or scid)
+            raw_perms = body.get("perms") or []
+            if isinstance(raw_perms, str):
+                raw_perms = [x.strip() for x in re.split(r"[,，;\s]+", raw_perms) if x.strip()]
+            clean_perms = [p for p in raw_perms if p in PERMISSION_MAP]
+            mode = str(body.get("mode") or "replace").strip().lower()
+            if mode not in {"add", "replace", "remove"}:
+                mode = "replace"
+            owner_uid = int(bot.config.owner_tg_ids[0]) if bot.config.owner_tg_ids else 0
+            saved = bot.storage.upsert_user_permission(
+                grant_id=grant_id,
+                user_id=uid,
+                username=un,
+                user_name=nm,
+                scope_chat_id=scid,
+                scope_chat_title=stitle,
+                perms=clean_perms,
+                mode=mode,
+                note=str(body.get("note") or ""),
+                granted_by=owner_uid,
+            )
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "grant": saved,
+                    "grants": bot.storage.list_user_permissions(limit=200),
+                },
+            )
+            return
+
+        m_pm = re.fullmatch(r"/api/permissions/(\d+)", path)
+        if m_pm and method == "DELETE":
+            gid = int(m_pm.group(1))
+            ok = bot.storage.delete_user_permission(gid)
+            self._send_json(
+                200,
+                {
+                    "ok": ok,
+                    "grants": bot.storage.list_user_permissions(limit=200),
+                },
+            )
+            return
+
         self._send_json(404, {"ok": False, "error": f"接口不存在：{method} {path}"})

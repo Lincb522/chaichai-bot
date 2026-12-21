@@ -235,6 +235,35 @@ class TestOpenSourceChaiChai(unittest.TestCase):
         })
         self.assertEqual(self.bot._effective_persona(gid_a)["id"], "shiba_uncle")
 
+        # 4. 主人自然口语动态给群友开通换人设权限，普通群友立即可换本群人设但绝不能改全局默认或转授权
+        self.bot.handle_message({
+            "message_id": 23,
+            "chat": {"id": gid_a, "type": "supergroup", "title": "开源一分群"},
+            "from": {"id": 1001, "first_name": "主人", "is_bot": False},
+            "text": "柴柴 给 无名侠 开通换人设权限",
+            "entities": [{"type": "text_mention", "offset": 5, "length": 3, "user": {"id": 7001, "first_name": "无名侠", "is_bot": False}}],
+            "date": t0 + 15,
+        })
+        self.assertTrue(self.bot._has_perm(user_id=7001, chat_id=gid_a, perm="persona"))
+        self.bot.handle_message({
+            "message_id": 24,
+            "chat": {"id": gid_a, "type": "supergroup", "title": "开源一分群"},
+            "from": {"id": 7001, "first_name": "无名侠", "is_bot": False},
+            "text": "柴柴 切到广西老铁",
+            "date": t0 + 20,
+        })
+        self.assertEqual(self.bot._effective_persona(gid_a)["id"], "shiba_guangxi")
+        # 收回权限后不可再切换
+        self.bot.handle_message({
+            "message_id": 25,
+            "chat": {"id": gid_a, "type": "supergroup", "title": "开源一分群"},
+            "from": {"id": 1001, "first_name": "主人", "is_bot": False},
+            "text": "柴柴 取消 无名侠 的权限",
+            "entities": [{"type": "text_mention", "offset": 6, "length": 3, "user": {"id": 7001, "first_name": "无名侠", "is_bot": False}}],
+            "date": t0 + 25,
+        })
+        self.assertFalse(self.bot._has_perm(user_id=7001, chat_id=gid_a, perm="persona"))
+
 
 if __name__ == "__main__":
     unittest.main()
