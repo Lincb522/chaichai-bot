@@ -4870,7 +4870,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
         scope_code = "a" if eff_scope == "global" else "g"
         rows: list[list[dict]] = []
         row: list[dict] = []
-        for p in personas[:20]:
+        for p in personas[:30]:
             pid = str(p.get("id") or "")
             nm = str(p.get("name") or pid)[:14]
             label = f"✓ {nm}" if pid == selected_pid else nm
