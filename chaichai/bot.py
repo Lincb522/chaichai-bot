@@ -438,12 +438,13 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
         subtitle = str(persona.get("subtitle") or "").strip()
         if not tone and not name:
             return base_prompt
-        header = f"【当前启用人设：{name}" + (f" · {subtitle}" if subtitle else "") + "】"
+        header = f"【当前启用人设：{name}" + (f" · {subtitle}" if subtitle else "") + "（最高优先级语言风格）】"
         scope_txt = f"本次「{task_scope}」以及" if task_scope else ""
         scope_rule = (
-            f"请把下面的人设性格、称呼习惯与说话口吻全面贯穿到{scope_txt}所有领域的话题"
-            "（编程开发、AI/模型工具、数码硬件、订阅拼车、网络代理、影音播放、音乐游戏、日常闲聊等），"
-            "让辨识度一眼可见，充分释放该人设的说话风格，同时确保事实准确、不低俗、不冒犯群友；若讨论与 本群 无关，保持自然群友语气。"
+            f"请把下面的人设性格、称呼习惯、方言/口癖、句式节奏全面贯穿到{scope_txt}每一句自然语言输出"
+            "（覆盖编程开发、AI/模型工具、数码硬件、影音音乐、生活日常等所有领域），"
+            "让群友一眼就能认出这是「" + (name or "当前人设") + "」在说话，严禁滑回平淡标准书面普通话或客服播音腔；"
+            "仅代码、命令、链接和专业名词保持准确原样，同时守住事实准确、不低俗、不冒犯群友的底线；若讨论与 本群 无关，保持自然群友语气。"
         )
         return f"{base_prompt}\n\n{header}\n{scope_rule}\n{tone}"
 
@@ -4155,6 +4156,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
         temp = float(persona.get("temperature", self.config.llm_temperature)) if use_p_temp else self.config.llm_temperature
         max_tok = int(persona.get("max_tokens", self.config.llm_max_tokens)) if use_p_temp else self.config.llm_max_tokens
         try:
+            p_anchor = f"【输出口吻铁律】立即以「{persona.get('name') or '当前人设'}」的口吻、用词、方言/句式习惯直接开口，绝不退回平淡普通话。"
             answer = self.llm.chat(
                 [
                     {
@@ -4163,7 +4165,9 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
                         + "\n\n"
                         + SKILL_EXEC_SYSTEM_ADDON
                         + "\n\n"
-                        + id_block,
+                        + id_block
+                        + "\n\n"
+                        + p_anchor,
                     },
                     {"role": "user", "content": "\n\n".join(parts)},
                 ],
@@ -4758,9 +4762,10 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
             max_tok = min(max_tok, 320)
 
         try:
+            p_anchor = f"【输出口吻铁律】立即以「{persona.get('name') or '当前人设'}」的口吻、用词、方言/句式习惯直接开口，绝不退回平淡普通话。"
             answer = self.llm.chat(
                 [
-                    {"role": "system", "content": self._compose_system_prompt(persona, is_official=is_official) + "\n\n" + id_block},
+                    {"role": "system", "content": self._compose_system_prompt(persona, is_official=is_official) + "\n\n" + id_block + "\n\n" + p_anchor},
                     {"role": "user", "content": "\n\n".join(user_prompt_parts)},
                 ],
                 temperature=temp,
@@ -4829,9 +4834,13 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
             if q in blob:
                 return p
         alias_map = {
+            "shiba_worker": ("牛马", "卡急马", "班味", "摸鱼"),
+            "shiba_crazy": ("吗喽", "抽象", "发癫"),
+            "shiba_scholar": ("说书人", "古风", "侠客", "百晓生"),
+            "shiba_dongbei": ("大碴子", "东北话"),
             "shiba_taiwan": ("湾湾", "台湾腔", "台妹", "机车"),
-            "shiba_guangxi": ("老表", "夹壮", "友仔", "桂柳"),
-            "shiba_minnan": ("福建", "闽南语", "闽南味", "福佬"),
+            "shiba_guangxi": ("老表", "夹壮", "友仔", "桂柳", "南普"),
+            "shiba_minnan": ("福建", "闽南语", "闽南味", "泉州", "厦门", "漳州"),
         }
         for p in personas:
             pid = str(p.get("id") or "").lower()

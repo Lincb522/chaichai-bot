@@ -149,9 +149,13 @@ _PERSONA_SET_PATTERNS = (
 
 _IMPLICIT_PERSONA_SKIP = frozenset({"默认", "小柴", "普通", "正常", "简单", "一般"})
 _IMPLICIT_PERSONA_ALIASES: dict[str, tuple[str, ...]] = {
+    "shiba_worker": ("牛马", "卡急马", "班味", "摸鱼"),
+    "shiba_crazy": ("吗喽", "抽象", "发癫"),
+    "shiba_scholar": ("说书人", "古风", "侠客", "百晓生"),
+    "shiba_dongbei": ("大碴子", "东北话"),
     "shiba_taiwan": ("湾湾", "台湾腔", "台妹", "机车"),
-    "shiba_guangxi": ("老表", "夹壮", "友仔", "桂柳"),
-    "shiba_minnan": ("福建", "闽南语", "闽南味", "福佬"),
+    "shiba_guangxi": ("老表", "夹壮", "友仔", "桂柳", "南普"),
+    "shiba_minnan": ("福建", "闽南语", "闽南味", "泉州", "厦门", "漳州"),
 }
 
 
