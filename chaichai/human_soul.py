@@ -147,7 +147,37 @@ _PERSONA_SET_PATTERNS = (
 )
 
 
-def extract_persona_intent(text: str) -> dict | None:
+_IMPLICIT_PERSONA_SKIP = frozenset({"默认", "小柴", "普通", "正常", "简单", "一般"})
+_IMPLICIT_PERSONA_ALIASES: dict[str, tuple[str, ...]] = {
+    "shiba_taiwan": ("湾湾", "台湾腔", "台妹", "机车"),
+    "shiba_guangxi": ("老表", "夹壮", "友仔", "桂柳"),
+    "shiba_minnan": ("福建", "闽南语", "闽南味", "福佬"),
+}
+
+
+def _matches_known_persona(target: str, personas: list[dict] | None) -> bool:
+    """无显式「人设/性格/风格」词时，仅当目标明确命中已有人设名/风格标签才放行，避免误伤普通闲聊。"""
+    q = str(target or "").strip().lower()
+    if len(q) < 2 or q in _IMPLICIT_PERSONA_SKIP or not personas:
+        return False
+    for p in personas:
+        pid = str(p.get("id") or "").strip().lower()
+        nm = str(p.get("name") or "").strip().lower()
+        sub = str(p.get("subtitle") or "").strip().lower()
+        tag = sub.split("·", 1)[0].strip() if "·" in sub else sub
+        if q == pid or q == nm:
+            return True
+        if nm and (q in nm or (len(nm) >= 2 and nm in q)):
+            return True
+        if tag and len(q) >= 2 and (q == tag or q in tag):
+            return True
+        aliases = _IMPLICIT_PERSONA_ALIASES.get(pid, ())
+        if any(q == a or a in q for a in aliases):
+            return True
+    return False
+
+
+def extract_persona_intent(text: str, personas: list[dict] | None = None) -> dict | None:
     """识别自然聊天里的「换人设 / 选人设 / 切换成某人设」意图。
 
     返回:
@@ -170,8 +200,8 @@ def extract_persona_intent(text: str) -> dict | None:
     if m_pick:
         return {"action": "pick", "scope": _norm_scope(m_pick.group(1), s), "target": ""}
 
-    # 必须包含“人设/性格/画风/风格”或以“换人设/切人设”开头，避免把普通闲聊“换成另一个插件”误判成换人设
-    if not re.search(r"人设|性格|画风|风格", s):
+    has_explicit_kw = bool(re.search(r"人设|性格|画风|风格", s))
+    if not has_explicit_kw and not personas:
         return None
 
     for pat in _PERSONA_SET_PATTERNS:
@@ -181,6 +211,10 @@ def extract_persona_intent(text: str) -> dict | None:
         scope = _norm_scope(m.group(1), s)
         target = (m.group(2) or "").strip(" ：:，,。!！?？~～「」『』\"'“”")
         target = re.sub(r"^(?:一下|下|个|一个|成|为|到)\s*", "", target).strip()
+        if not has_explicit_kw:
+            if not _matches_known_persona(target, personas):
+                return None
+            return {"action": "set", "scope": scope, "target": target[:40]}
         if not target or target in {"其他", "别的", "另一个", "新的", "随便", "随机", "看看", "选", "选一个", "挑一个"}:
             return {"action": "pick", "scope": scope, "target": ""}
         return {"action": "set", "scope": scope, "target": target[:40]}

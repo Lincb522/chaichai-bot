@@ -2171,7 +2171,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
             ):
                 return
             # -0.25 自然聊天换人设 / 弹出人设选择按钮卡片
-            p_intent = extract_persona_intent(dq_strip)
+            p_intent = extract_persona_intent(dq_strip, personas=self.runtime.list_personas())
             if p_intent is not None:
                 self._handle_persona_interaction(
                     chat_id=chat_id,
@@ -4827,6 +4827,15 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMe
         for p in personas:
             blob = f"{p.get('id', '')} {p.get('name', '')} {p.get('subtitle', '')}".lower()
             if q in blob:
+                return p
+        alias_map = {
+            "shiba_taiwan": ("湾湾", "台湾腔", "台妹", "机车"),
+            "shiba_guangxi": ("老表", "夹壮", "友仔", "桂柳"),
+            "shiba_minnan": ("福建", "闽南语", "闽南味", "福佬"),
+        }
+        for p in personas:
+            pid = str(p.get("id") or "").lower()
+            if any(q == a or a in q for a in alias_map.get(pid, ())):
                 return p
         return None
 
