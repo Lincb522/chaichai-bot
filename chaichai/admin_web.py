@@ -25,6 +25,7 @@ import time
 from typing import Any
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from .recap_engine import tg_message_link
 from .image_gen import ImageGenError, STYLE_PRESETS
 from .llm import LLMError, fetch_available_models
 from .skill_learner import auto_derive_skill_meta, normalize_trigger, validate_learned_skill
@@ -958,10 +959,12 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
             if method == "PUT":
                 body = self._read_json_body()
                 tpl = str(body.get("prompt_template") or "").strip()
+                em = str(body.get("exec_mode") or "ai_prompt")
                 trig, aliases_csv = auto_derive_skill_meta(
                     tpl,
                     str(body.get("trigger") or ""),
                     str(body.get("aliases") or ""),
+                    exec_mode=em,
                 )
                 err = validate_learned_skill(trig, tpl)
                 if err:
@@ -2021,6 +2024,125 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
         if m_sm and method == "DELETE":
             ok = bot.storage.delete_group_memory(int(m_sm.group(1)))
             self._send_json(200, {"ok": ok})
+            return
+
+        # ── Member Watch & Cross-Group Dossier (跨全群群友监视与动态档案) ──
+        if method == "GET" and path == "/api/watch/overview":
+            rt_w = bot.runtime.get_all()
+            watches = bot.storage.list_member_watches(enabled_only=False)
+            events = bot.storage.list_watch_events(limit=80)
+            for ev in events:
+                cid_e = int(ev.get("chat_id") or 0)
+                mid_e = int(ev.get("message_id") or 0)
+                ev["tg_link"] = tg_message_link(cid_e, mid_e) if (cid_e < 0 and mid_e > 0) else ""
+            groups_w = [g for g in bot.storage.list_chat_settings() if int(g.get("chat_id") or 0) < 0]
+            known = bot.storage.search_known_members("", limit=50)
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "enabled": bool(rt_w.get("member_watch_enabled", True)),
+                    "watches": watches,
+                    "events": events,
+                    "groups": groups_w,
+                    "known_members": known,
+                },
+            )
+            return
+
+        if method == "POST" and path == "/api/watch/settings":
+            body = self._read_json_body()
+            if "member_watch_enabled" in body:
+                bot.runtime.update({"member_watch_enabled": bool(body["member_watch_enabled"])})
+                bot.reload_runtime()
+            self._send_json(200, {"ok": True, "enabled": bool(bot.runtime.get_all().get("member_watch_enabled", True))})
+            return
+
+        if method == "GET" and path == "/api/watch/members":
+            q_str = (qs.get("q") or [""])[0].strip()
+            lim = int((qs.get("limit") or ["40"])[0] or 40)
+            self._send_json(200, {"ok": True, "members": bot.storage.search_known_members(q_str, limit=lim)})
+            return
+
+        if method == "POST" and path == "/api/watch/rules":
+            body = self._read_json_body()
+            saved = bot.storage.upsert_member_watch(body)
+            self._send_json(
+                200,
+                {"ok": True, "watch": saved, "watches": bot.storage.list_member_watches(enabled_only=False)},
+            )
+            return
+
+        m_wr = re.fullmatch(r"/api/watch/rules/(\d+)", path)
+        if m_wr:
+            wid = int(m_wr.group(1))
+            if method == "PUT":
+                body = self._read_json_body()
+                existing = bot.storage.get_member_watch(wid)
+                if not existing:
+                    raise ValueError("监视规则不存在")
+                merged = dict(existing)
+                merged.update(body)
+                merged["id"] = wid
+                saved = bot.storage.upsert_member_watch(merged)
+                self._send_json(
+                    200,
+                    {"ok": True, "watch": saved, "watches": bot.storage.list_member_watches(enabled_only=False)},
+                )
+                return
+            if method == "DELETE":
+                removed = bot.storage.delete_member_watch(wid)
+                self._send_json(
+                    200,
+                    {
+                        "ok": removed is not None,
+                        "watches": bot.storage.list_member_watches(enabled_only=False),
+                    },
+                )
+                return
+
+        if method == "GET" and path == "/api/watch/events":
+            wid_q = int((qs.get("watch_id") or ["0"])[0] or 0) or None
+            uid_q = int((qs.get("user_id") or ["0"])[0] or 0) or None
+            et_q = (qs.get("event_type") or [""])[0].strip()
+            lim_q = int((qs.get("limit") or ["100"])[0] or 100)
+            events = bot.storage.list_watch_events(watch_id=wid_q, target_user_id=uid_q, event_type=et_q, limit=lim_q)
+            for ev in events:
+                cid_e = int(ev.get("chat_id") or 0)
+                mid_e = int(ev.get("message_id") or 0)
+                ev["tg_link"] = tg_message_link(cid_e, mid_e) if (cid_e < 0 and mid_e > 0) else ""
+            self._send_json(200, {"ok": True, "events": events})
+            return
+
+        if method == "DELETE" and path == "/api/watch/events":
+            wid_q = int((qs.get("watch_id") or ["0"])[0] or 0) or None
+            deleted = bot.storage.clear_watch_events(watch_id=wid_q)
+            self._send_json(200, {"ok": True, "deleted": deleted})
+            return
+
+        if method == "GET" and path == "/api/watch/dossier":
+            uid_q = int((qs.get("user_id") or ["0"])[0] or 0)
+            uname_q = (qs.get("username") or [""])[0].strip()
+            q_str = (qs.get("q") or [""])[0].strip()
+            cid_q = int((qs.get("chat_id") or ["0"])[0] or 0) or None
+            kw_q = (qs.get("keyword") or [""])[0].strip()
+            lim_q = int((qs.get("limit") or ["40"])[0] or 40)
+            dossier = bot.storage.get_member_dossier(
+                user_id=uid_q,
+                username=uname_q,
+                query=q_str,
+                chat_id=cid_q,
+                keyword=kw_q,
+                recent_limit=lim_q,
+            )
+            if not dossier:
+                self._send_json(404, {"ok": False, "error": "未找到匹配的群友记录"})
+                return
+            for m in dossier.get("recent_messages") or []:
+                mc = int(m.get("chat_id") or 0)
+                mm = int(m.get("message_id") or 0)
+                m["tg_link"] = tg_message_link(mc, mm) if (mc < 0 and mm > 0) else ""
+            self._send_json(200, {"ok": True, "dossier": dossier})
             return
 
         self._send_json(404, {"ok": False, "error": f"接口不存在：{method} {path}"})

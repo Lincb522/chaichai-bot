@@ -191,6 +191,50 @@ class TestOpenSourceChaiChai(unittest.TestCase):
         })
         self.assertIn("互动手册", self.api.sent[-1]["text"])
 
+    def test_cross_group_member_watch_and_natural_persona_picker(self):
+        gid_a, gid_b = -1004440001, -1004440002
+        t0 = time.time()
+        # 1. 主人自然口语批量监视（含无 @username 的 text_mention）
+        self.bot.handle_message({
+            "message_id": 20,
+            "chat": {"id": gid_a, "type": "supergroup", "title": "开源一分群"},
+            "from": {"id": 1001, "first_name": "主人", "is_bot": False},
+            "text": "柴柴帮我监视 无名侠 和 @dev_b",
+            "entities": [{"type": "text_mention", "offset": 6, "length": 3, "user": {"id": 7001, "first_name": "无名侠", "is_bot": False}}],
+            "date": t0,
+        })
+        self.assertTrue(any(w["target_user_id"] == 7001 for w in self.bot.storage.list_member_watches(enabled_only=True)))
+
+        # 2. 目标在另一个群发言 -> 暗中私聊报信主人，不在群内泄密
+        sent_before = len(self.api.sent)
+        self.bot.handle_message({
+            "message_id": 21,
+            "chat": {"id": gid_b, "type": "supergroup", "title": "开源二分群"},
+            "from": {"id": 7001, "first_name": "无名侠", "is_bot": False},
+            "text": "来二分群打个卡",
+            "date": t0 + 5,
+        })
+        new_m = self.api.sent[sent_before:]
+        self.assertTrue(any(m["chat_id"] == 1001 and "开源二分群" in m["text"] and "打个卡" in m["text"] for m in new_m))
+        self.assertFalse(any(m["chat_id"] == gid_b for m in new_m))
+
+        # 3. 自然聊天弹出人设选择卡片并点击按钮切换本群人设
+        self.bot.handle_message({
+            "message_id": 22,
+            "chat": {"id": gid_a, "type": "supergroup", "title": "开源一分群"},
+            "from": {"id": 1001, "first_name": "主人", "is_bot": False},
+            "text": "柴柴 换个人设",
+            "date": t0 + 10,
+        })
+        self.assertIn("选择柴柴人设", self.api.sent[-1]["text"])
+        self.bot.handle_callback({
+            "id": "cb_open_ps",
+            "from": {"id": 1001, "first_name": "主人"},
+            "message": {"message_id": self.api.sent[-1]["message_id"], "chat": {"id": gid_a, "type": "supergroup", "title": "开源一分群"}},
+            "data": "ps:set:g:shiba_uncle",
+        })
+        self.assertEqual(self.bot._effective_persona(gid_a)["id"], "shiba_uncle")
+
 
 if __name__ == "__main__":
     unittest.main()

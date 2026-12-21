@@ -477,6 +477,82 @@ class Storage:
                     UNIQUE(chat_id, trigger)
                 );
                 CREATE INDEX IF NOT EXISTS idx_learned_cmds_chat ON learned_commands(chat_id, enabled, updated_at DESC);
+
+                CREATE INDEX IF NOT EXISTS idx_messages_user_time ON messages(user_id, created_at DESC);
+                CREATE INDEX IF NOT EXISTS idx_messages_username_time ON messages(lower(username), created_at DESC);
+
+                CREATE TABLE IF NOT EXISTS member_identities (
+                    user_id INTEGER PRIMARY KEY,
+                    user_name TEXT NOT NULL DEFAULT '',
+                    username TEXT NOT NULL DEFAULT '',
+                    last_chat_id INTEGER NOT NULL DEFAULT 0,
+                    last_chat_title TEXT NOT NULL DEFAULT '',
+                    first_seen_at REAL NOT NULL DEFAULT 0,
+                    last_seen_at REAL NOT NULL DEFAULT 0,
+                    updated_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_member_identities_uname ON member_identities(lower(username));
+                CREATE INDEX IF NOT EXISTS idx_member_identities_seen ON member_identities(last_seen_at DESC);
+
+                CREATE TABLE IF NOT EXISTS member_identity_history (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    old_user_name TEXT NOT NULL DEFAULT '',
+                    new_user_name TEXT NOT NULL DEFAULT '',
+                    old_username TEXT NOT NULL DEFAULT '',
+                    new_username TEXT NOT NULL DEFAULT '',
+                    chat_id INTEGER NOT NULL DEFAULT 0,
+                    chat_title TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_member_id_hist_user ON member_identity_history(user_id, id DESC);
+
+                CREATE TABLE IF NOT EXISTS member_watches (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    target_user_id INTEGER NOT NULL DEFAULT 0,
+                    target_username TEXT NOT NULL DEFAULT '',
+                    target_name TEXT NOT NULL DEFAULT '',
+                    scope_chat_id INTEGER NOT NULL DEFAULT 0,   -- 0 表示跨全群监视（柴柴所在任意群）
+                    mode TEXT NOT NULL DEFAULT 'stealth_dm',    -- stealth_dm | group_roast | both
+                    watch_messages INTEGER NOT NULL DEFAULT 1,
+                    watch_rename INTEGER NOT NULL DEFAULT 1,
+                    watch_membership INTEGER NOT NULL DEFAULT 1,
+                    watch_comeback_hours INTEGER NOT NULL DEFAULT 24,
+                    keywords TEXT NOT NULL DEFAULT '',
+                    active_hours TEXT NOT NULL DEFAULT '',
+                    roast_prompt TEXT NOT NULL DEFAULT '',
+                    cooldown_sec INTEGER NOT NULL DEFAULT 60,
+                    notify_owner_ids TEXT NOT NULL DEFAULT '',
+                    note TEXT NOT NULL DEFAULT '',
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    hit_count INTEGER NOT NULL DEFAULT 0,
+                    last_hit_at REAL NOT NULL DEFAULT 0,
+                    last_dm_at REAL NOT NULL DEFAULT 0,
+                    last_roast_at REAL NOT NULL DEFAULT 0,
+                    created_by INTEGER NOT NULL DEFAULT 0,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_member_watches_uid ON member_watches(enabled, target_user_id);
+                CREATE INDEX IF NOT EXISTS idx_member_watches_uname ON member_watches(enabled, target_username);
+
+                CREATE TABLE IF NOT EXISTS watch_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    watch_id INTEGER NOT NULL DEFAULT 0,
+                    event_type TEXT NOT NULL,                   -- message | keyword | comeback | rename | join | leave
+                    target_user_id INTEGER NOT NULL DEFAULT 0,
+                    target_name TEXT NOT NULL DEFAULT '',
+                    target_username TEXT NOT NULL DEFAULT '',
+                    chat_id INTEGER NOT NULL DEFAULT 0,
+                    chat_title TEXT NOT NULL DEFAULT '',
+                    message_id INTEGER NOT NULL DEFAULT 0,
+                    summary TEXT NOT NULL DEFAULT '',
+                    raw_text TEXT NOT NULL DEFAULT '',
+                    action_taken TEXT NOT NULL DEFAULT '',      -- dm | group_roast | dm+group_roast | logged
+                    created_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_watch_events_time ON watch_events(id DESC);
+                CREATE INDEX IF NOT EXISTS idx_watch_events_uid ON watch_events(target_user_id, id DESC);
                 """
             )
             # 无损扩展 chat_settings 列（单群精细管理 + 群定位模式 + 真人群友主动搭腔活跃度）
@@ -4442,7 +4518,7 @@ class Storage:
             )
         )[:120]
         exec_mode = str(merged.get("exec_mode") or "ai_prompt").strip().lower()
-        if exec_mode not in {"ai_prompt", "web_ai", "static_reply"}:
+        if exec_mode not in {"ai_prompt", "web_ai", "static_reply", "music_play"}:
             exec_mode = "ai_prompt"
         prompt_template = str(merged.get("prompt_template") or "").strip()[:1500]
         if not prompt_template:
@@ -4521,6 +4597,776 @@ class Storage:
     def increment_learned_command_use(self, cmd_id: int) -> None:
         with self.connect() as c:
             c.execute("UPDATE learned_commands SET use_count=use_count+1 WHERE id=?", (int(cmd_id),))
+
+    # ── Member Watch & Cross-Group Dossier (跨群群友监视与档案) ──
+    @staticmethod
+    def _hydrate_watch_row(row: dict) -> dict:
+        d = dict(row)
+        d["enabled"] = bool(d.get("enabled", 1))
+        d["watch_messages"] = bool(d.get("watch_messages", 1))
+        d["watch_rename"] = bool(d.get("watch_rename", 1))
+        d["watch_membership"] = bool(d.get("watch_membership", 1))
+        d["watch_comeback_hours"] = int(d.get("watch_comeback_hours") or 0)
+        d["cooldown_sec"] = int(d.get("cooldown_sec") if d.get("cooldown_sec") is not None else 60)
+        d["scope_chat_id"] = int(d.get("scope_chat_id") or 0)
+        d["target_user_id"] = int(d.get("target_user_id") or 0)
+        d["hit_count"] = int(d.get("hit_count") or 0)
+        return d
+
+    def observe_member_identity(
+        self,
+        *,
+        user_id: int,
+        user_name: str,
+        username: str,
+        chat_id: int,
+        chat_title: str = "",
+        seen_at: float | None = None,
+    ) -> dict:
+        """静默记录群友在全群中的最新身份、出没群与改名历史，并自动回填仅按 @username 创建的监视规则。"""
+        uid = int(user_id or 0)
+        ts = float(seen_at if seen_at is not None else time.time())
+        clean_name = str(user_name or "").strip()[:100]
+        clean_uname = str(username or "").strip().lstrip("@")[:64]
+        clean_title = str(chat_title or "").strip()[:120]
+        info = {
+            "prev_seen_at": 0.0,
+            "prev_chat_id": 0,
+            "prev_chat_title": "",
+            "changed": False,
+            "name_changed": False,
+            "username_changed": False,
+            "old_user_name": "",
+            "new_user_name": clean_name,
+            "old_username": "",
+            "new_username": clean_uname,
+        }
+        if uid <= 0:
+            return info
+
+        with self.connect() as c:
+            row = c.execute("SELECT * FROM member_identities WHERE user_id=?", (uid,)).fetchone()
+            if not row:
+                # 尝试从历史 messages 表回溯其最早/最近发言时间，避免首次启用监视时误判成潜水归来
+                m_prev = c.execute(
+                    """SELECT MAX(created_at) AS last_ts, MIN(created_at) AS first_ts
+                       FROM messages WHERE user_id=? AND created_at < ?""",
+                    (uid, ts),
+                ).fetchone()
+                prev_ts = float((m_prev["last_ts"] if m_prev else 0) or 0.0)
+                first_ts = float((m_prev["first_ts"] if m_prev else 0) or 0.0) or ts
+                info["prev_seen_at"] = prev_ts
+                c.execute(
+                    """INSERT INTO member_identities(
+                           user_id, user_name, username, last_chat_id, last_chat_title,
+                           first_seen_at, last_seen_at, updated_at
+                       ) VALUES(?,?,?,?,?,?,?,?)""",
+                    (uid, clean_name, clean_uname, int(chat_id), clean_title, first_ts, ts, ts),
+                )
+            else:
+                old_name = str(row["user_name"] or "").strip()
+                old_uname = str(row["username"] or "").strip()
+                info["prev_seen_at"] = float(row["last_seen_at"] or 0.0)
+                info["prev_chat_id"] = int(row["last_chat_id"] or 0)
+                info["prev_chat_title"] = str(row["last_chat_title"] or "")
+                info["old_user_name"] = old_name
+                info["old_username"] = old_uname
+
+                name_changed = bool(old_name and clean_name and old_name != clean_name)
+                uname_changed = bool(old_uname.lower() != clean_uname.lower() and (old_uname or clean_uname))
+                if name_changed or uname_changed:
+                    info["changed"] = True
+                    info["name_changed"] = name_changed
+                    info["username_changed"] = uname_changed
+                    c.execute(
+                        """INSERT INTO member_identity_history(
+                               user_id, old_user_name, new_user_name, old_username, new_username,
+                               chat_id, chat_title, created_at
+                           ) VALUES(?,?,?,?,?,?,?,?)""",
+                        (uid, old_name, clean_name or old_name, old_uname, clean_uname, int(chat_id), clean_title, ts),
+                    )
+                c.execute(
+                    """UPDATE member_identities
+                       SET user_name=?, username=?, last_chat_id=?, last_chat_title=?,
+                           last_seen_at=CASE WHEN ?>last_seen_at THEN ? ELSE last_seen_at END,
+                           updated_at=?
+                       WHERE user_id=?""",
+                    (
+                        clean_name or old_name,
+                        clean_uname,
+                        int(chat_id) if int(chat_id) != 0 else int(row["last_chat_id"] or 0),
+                        clean_title or str(row["last_chat_title"] or ""),
+                        ts,
+                        ts,
+                        ts,
+                        uid,
+                    ),
+                )
+
+            # 自动将仅填了 target_username (target_user_id=0) 的监视规则回填锁死 user_id，并刷新最新昵称/用户名
+            if clean_uname:
+                c.execute(
+                    """UPDATE member_watches
+                       SET target_user_id=?,
+                           target_name=CASE WHEN target_name='' THEN ? ELSE target_name END,
+                           updated_at=?
+                       WHERE target_user_id=0 AND lower(target_username)=?""",
+                    (uid, clean_name, ts, clean_uname.lower()),
+                )
+            c.execute(
+                """UPDATE member_watches
+                   SET target_username=CASE WHEN ?<>'' THEN ? ELSE target_username END,
+                       target_name=CASE WHEN target_name='' AND ?<>'' THEN ? ELSE target_name END
+                   WHERE target_user_id=?""",
+                (clean_uname.lower(), clean_uname.lower(), clean_name, clean_name, uid),
+            )
+        return info
+
+    def list_member_watches(
+        self,
+        *,
+        enabled_only: bool = False,
+        scope_chat_id: int | None = None,
+    ) -> list[dict]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if enabled_only:
+            clauses.append("enabled=1")
+        if scope_chat_id is not None:
+            clauses.append("(scope_chat_id=0 OR scope_chat_id=?)")
+            params.append(int(scope_chat_id))
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        with self.connect() as c:
+            rows = c.execute(
+                f"SELECT * FROM member_watches {where} ORDER BY enabled DESC, last_hit_at DESC, id DESC",
+                params,
+            ).fetchall()
+        return [self._hydrate_watch_row(dict(r)) for r in rows]
+
+    def get_member_watch(self, watch_id: int) -> dict | None:
+        with self.connect() as c:
+            row = c.execute("SELECT * FROM member_watches WHERE id=?", (int(watch_id),)).fetchone()
+        return self._hydrate_watch_row(dict(row)) if row else None
+
+    def find_matching_watches(self, *, user_id: int, username: str = "", chat_id: int = 0) -> list[dict]:
+        uid = int(user_id or 0)
+        uname = str(username or "").strip().lstrip("@").lower()
+        cid = int(chat_id or 0)
+        conds: list[str] = []
+        params: list[Any] = []
+        if uid > 0:
+            conds.append("target_user_id=?")
+            params.append(uid)
+        if uname:
+            conds.append("lower(target_username)=?")
+            params.append(uname)
+        if not conds:
+            return []
+        scope_sql = " AND (scope_chat_id=0 OR scope_chat_id=?)" if cid != 0 else ""
+        if cid != 0:
+            params.append(cid)
+        with self.connect() as c:
+            rows = c.execute(
+                f"SELECT * FROM member_watches WHERE enabled=1 AND ({' OR '.join(conds)}){scope_sql} ORDER BY id ASC",
+                params,
+            ).fetchall()
+        return [self._hydrate_watch_row(dict(r)) for r in rows]
+
+    def upsert_member_watch(self, spec: dict) -> dict:
+        watch_id = int(spec.get("id") or 0)
+        uid = int(spec.get("target_user_id") or 0)
+        uname = str(spec.get("target_username") or "").strip().lstrip("@").lower()[:64]
+        tname = str(spec.get("target_name") or "").strip()[:100]
+        if uid <= 0 and not uname:
+            raise ValueError("必须指定目标群友的 Telegram 数字 ID 或 @用户名")
+
+        scope_cid = int(spec.get("scope_chat_id") or 0)
+        mode = str(spec.get("mode") or "stealth_dm").strip().lower()
+        if mode not in {"stealth_dm", "group_roast", "both"}:
+            mode = "stealth_dm"
+        watch_messages = int(bool(spec.get("watch_messages", True)))
+        watch_rename = int(bool(spec.get("watch_rename", True)))
+        watch_membership = int(bool(spec.get("watch_membership", True)))
+        comeback_h = max(0, min(720, int(spec.get("watch_comeback_hours") if spec.get("watch_comeback_hours") is not None else 24)))
+        keywords = str(spec.get("keywords") or "").strip()[:400]
+        active_hours = str(spec.get("active_hours") or "").strip()[:60]
+        roast_prompt = str(spec.get("roast_prompt") or "").strip()[:500]
+        cooldown_sec = max(0, min(86400, int(spec.get("cooldown_sec") if spec.get("cooldown_sec") is not None else 60)))
+        notify_ids = str(spec.get("notify_owner_ids") or "").strip()[:200]
+        note = str(spec.get("note") or "").strip()[:300]
+        enabled = int(bool(spec.get("enabled", True)))
+        created_by = int(spec.get("created_by") or 0)
+        now = time.time()
+
+        with self.connect() as c:
+            # 若只传了 @username，先尝试从历史身份/消息库自动解析 user_id 与昵称
+            if uid <= 0 and uname:
+                id_row = c.execute(
+                    "SELECT user_id, user_name FROM member_identities WHERE lower(username)=? ORDER BY last_seen_at DESC LIMIT 1",
+                    (uname,),
+                ).fetchone()
+                if not id_row:
+                    id_row = c.execute(
+                        "SELECT user_id, user_name FROM messages WHERE lower(username)=? AND user_id>0 ORDER BY created_at DESC LIMIT 1",
+                        (uname,),
+                    ).fetchone()
+                if id_row:
+                    uid = int(id_row["user_id"] or 0)
+                    if not tname:
+                        tname = str(id_row["user_name"] or "").strip()[:100]
+            elif uid > 0 and (not tname or not uname):
+                id_row = c.execute(
+                    "SELECT user_name, username FROM member_identities WHERE user_id=?",
+                    (uid,),
+                ).fetchone()
+                if not id_row:
+                    id_row = c.execute(
+                        "SELECT user_name, username FROM messages WHERE user_id=? ORDER BY created_at DESC LIMIT 1",
+                        (uid,),
+                    ).fetchone()
+                if id_row:
+                    if not tname:
+                        tname = str(id_row["user_name"] or "").strip()[:100]
+                    if not uname:
+                        uname = str(id_row["username"] or "").strip().lstrip("@").lower()[:64]
+
+            existing = None
+            if watch_id > 0:
+                existing = c.execute("SELECT * FROM member_watches WHERE id=?", (watch_id,)).fetchone()
+            else:
+                if uid > 0:
+                    existing = c.execute(
+                        "SELECT * FROM member_watches WHERE target_user_id=? AND scope_chat_id=? LIMIT 1",
+                        (uid, scope_cid),
+                    ).fetchone()
+                if not existing and uname:
+                    existing = c.execute(
+                        "SELECT * FROM member_watches WHERE lower(target_username)=? AND scope_chat_id=? LIMIT 1",
+                        (uname, scope_cid),
+                    ).fetchone()
+
+            if existing:
+                target_id = int(existing["id"])
+                c.execute(
+                    """UPDATE member_watches
+                       SET target_user_id=?, target_username=?, target_name=?, scope_chat_id=?,
+                           mode=?, watch_messages=?, watch_rename=?, watch_membership=?,
+                           watch_comeback_hours=?, keywords=?, active_hours=?, roast_prompt=?,
+                           cooldown_sec=?, notify_owner_ids=?, note=?, enabled=?, updated_at=?
+                       WHERE id=?""",
+                    (
+                        uid or int(existing["target_user_id"] or 0),
+                        uname or str(existing["target_username"] or ""),
+                        tname or str(existing["target_name"] or ""),
+                        scope_cid,
+                        mode,
+                        watch_messages,
+                        watch_rename,
+                        watch_membership,
+                        comeback_h,
+                        keywords,
+                        active_hours,
+                        roast_prompt,
+                        cooldown_sec,
+                        notify_ids,
+                        note,
+                        enabled,
+                        now,
+                        target_id,
+                    ),
+                )
+            else:
+                cur = c.execute(
+                    """INSERT INTO member_watches(
+                           target_user_id, target_username, target_name, scope_chat_id,
+                           mode, watch_messages, watch_rename, watch_membership,
+                           watch_comeback_hours, keywords, active_hours, roast_prompt,
+                           cooldown_sec, notify_owner_ids, note, enabled,
+                           hit_count, last_hit_at, last_dm_at, last_roast_at,
+                           created_by, created_at, updated_at
+                       ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0,0,0,0,?,?,?)""",
+                    (
+                        uid, uname, tname, scope_cid,
+                        mode, watch_messages, watch_rename, watch_membership,
+                        comeback_h, keywords, active_hours, roast_prompt,
+                        cooldown_sec, notify_ids, note, enabled,
+                        created_by, now, now,
+                    ),
+                )
+                target_id = int(cur.lastrowid)
+            row = dict(c.execute("SELECT * FROM member_watches WHERE id=?", (target_id,)).fetchone())
+        return self._hydrate_watch_row(row)
+
+    def delete_member_watch(
+        self,
+        watch_id: int | None = None,
+        *,
+        target_user_id: int = 0,
+        target_username: str = "",
+        query: str = "",
+    ) -> dict | None:
+        with self.connect() as c:
+            row = None
+            if watch_id and int(watch_id) > 0:
+                row = c.execute("SELECT * FROM member_watches WHERE id=?", (int(watch_id),)).fetchone()
+            if not row and int(target_user_id or 0) > 0:
+                row = c.execute(
+                    "SELECT * FROM member_watches WHERE target_user_id=? ORDER BY id DESC LIMIT 1",
+                    (int(target_user_id),),
+                ).fetchone()
+            uname = str(target_username or "").strip().lstrip("@").lower()
+            if not row and uname:
+                row = c.execute(
+                    "SELECT * FROM member_watches WHERE lower(target_username)=? ORDER BY id DESC LIMIT 1",
+                    (uname,),
+                ).fetchone()
+            q = str(query or "").strip()
+            if not row and q:
+                q_clean = q.lstrip("#@").strip()
+                if q_clean.isdigit():
+                    num = int(q_clean)
+                    row = c.execute(
+                        "SELECT * FROM member_watches WHERE id=? OR target_user_id=? ORDER BY id DESC LIMIT 1",
+                        (num, num),
+                    ).fetchone()
+                if not row:
+                    low = q_clean.lower()
+                    row = c.execute(
+                        """SELECT * FROM member_watches
+                           WHERE lower(target_username)=? OR lower(target_name)=? OR lower(target_name) LIKE ?
+                           ORDER BY id DESC LIMIT 1""",
+                        (low, low, f"%{low}%"),
+                    ).fetchone()
+            if not row:
+                return None
+            removed = self._hydrate_watch_row(dict(row))
+            c.execute("DELETE FROM member_watches WHERE id=?", (int(row["id"]),))
+            return removed
+
+    def touch_member_watch_hit(
+        self,
+        watch_id: int,
+        *,
+        now: float | None = None,
+        dm_sent: bool = False,
+        roast_sent: bool = False,
+    ) -> None:
+        ts = float(now if now is not None else time.time())
+        sets = ["hit_count = hit_count + 1", "last_hit_at = ?"]
+        params: list[Any] = [ts]
+        if dm_sent:
+            sets.append("last_dm_at = ?")
+            params.append(ts)
+        if roast_sent:
+            sets.append("last_roast_at = ?")
+            params.append(ts)
+        params.append(int(watch_id))
+        with self.connect() as c:
+            c.execute(f"UPDATE member_watches SET {', '.join(sets)} WHERE id=?", params)
+
+    def record_watch_event(
+        self,
+        *,
+        watch_id: int,
+        event_type: str,
+        target_user_id: int,
+        target_name: str,
+        target_username: str,
+        chat_id: int,
+        chat_title: str,
+        message_id: int = 0,
+        summary: str = "",
+        raw_text: str = "",
+        action_taken: str = "logged",
+        created_at: float | None = None,
+    ) -> int:
+        ts = float(created_at if created_at is not None else time.time())
+        with self.connect() as c:
+            cur = c.execute(
+                """INSERT INTO watch_events(
+                       watch_id, event_type, target_user_id, target_name, target_username,
+                       chat_id, chat_title, message_id, summary, raw_text, action_taken, created_at
+                   ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    int(watch_id or 0),
+                    str(event_type or "message")[:32],
+                    int(target_user_id or 0),
+                    str(target_name or "")[:100],
+                    str(target_username or "").lstrip("@")[:64],
+                    int(chat_id or 0),
+                    str(chat_title or "")[:120],
+                    int(message_id or 0),
+                    str(summary or "")[:400],
+                    str(raw_text or "")[:1000],
+                    str(action_taken or "logged")[:40],
+                    ts,
+                ),
+            )
+            eid = int(cur.lastrowid)
+            # 控制日志表规模，防止长期无限膨胀
+            c.execute("DELETE FROM watch_events WHERE id <= ?", (max(0, eid - 5000),))
+        return eid
+
+    def list_watch_events(
+        self,
+        *,
+        watch_id: int | None = None,
+        target_user_id: int | None = None,
+        event_type: str = "",
+        limit: int = 80,
+    ) -> list[dict]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if watch_id is not None and int(watch_id) > 0:
+            clauses.append("watch_id=?")
+            params.append(int(watch_id))
+        if target_user_id is not None and int(target_user_id) > 0:
+            clauses.append("target_user_id=?")
+            params.append(int(target_user_id))
+        if event_type and event_type != "all":
+            clauses.append("event_type=?")
+            params.append(event_type.strip())
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        params.append(max(1, min(300, int(limit))))
+        with self.connect() as c:
+            rows = c.execute(
+                f"SELECT * FROM watch_events {where} ORDER BY id DESC LIMIT ?",
+                params,
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def clear_watch_events(self, watch_id: int | None = None) -> int:
+        with self.connect() as c:
+            if watch_id is not None and int(watch_id) > 0:
+                cur = c.execute("DELETE FROM watch_events WHERE watch_id=?", (int(watch_id),))
+            else:
+                cur = c.execute("DELETE FROM watch_events")
+            return int(cur.rowcount or 0)
+
+    def search_known_members(self, query: str = "", *, limit: int = 30) -> list[dict]:
+        """跨全群聚合已知群友列表（昵称、@username、活跃群数、消息数与最近出现时间），供后台选人与口语目标定位。"""
+        q = str(query or "").strip().lstrip("@").lower()
+        lim = max(1, min(100, int(limit)))
+        with self.connect() as c:
+            # 聚合所有非机器人真人群友的跨群统计
+            rows = c.execute(
+                """SELECT m.user_id,
+                          COALESCE(NULLIF(mi.user_name, ''), MAX(m.user_name)) AS user_name,
+                          COALESCE(NULLIF(mi.username, ''), MAX(m.username)) AS username,
+                          COUNT(*) AS msg_count,
+                          COUNT(DISTINCT CASE WHEN m.chat_id < 0 THEN m.chat_id END) AS group_count,
+                          MAX(m.created_at) AS last_seen_at,
+                          COALESCE(mi.last_chat_id, 0) AS last_chat_id,
+                          COALESCE(mi.last_chat_title, '') AS last_chat_title
+                   FROM messages m
+                   LEFT JOIN member_identities mi ON mi.user_id = m.user_id
+                   WHERE m.user_id > 0 AND m.is_bot = 0
+                   GROUP BY m.user_id
+                   ORDER BY last_seen_at DESC
+                   LIMIT 500"""
+            ).fetchall()
+            # 补充仅有身份记录但尚无消息的成员（如刚入群）
+            seen_uids = {int(r["user_id"]) for r in rows}
+            id_only = c.execute(
+                "SELECT * FROM member_identities WHERE user_id > 0 ORDER BY last_seen_at DESC LIMIT 200"
+            ).fetchall()
+            # 补充每个用户最新消息所在群和最新名称（因为 MAX(user_name) 不是按时间取的）
+            watched_uids = {
+                int(r[0])
+                for r in c.execute("SELECT DISTINCT target_user_id FROM member_watches WHERE enabled=1 AND target_user_id>0").fetchall()
+            }
+            alias_map: dict[int, str] = {}
+            for pr in c.execute("SELECT user_id, aliases FROM member_profiles WHERE aliases<>''").fetchall():
+                u = int(pr["user_id"])
+                al = str(pr["aliases"] or "").strip()
+                if al:
+                    alias_map[u] = (alias_map.get(u, "") + " " + al).strip()
+
+        items: list[dict] = []
+        for r in rows:
+            uid = int(r["user_id"])
+            items.append(
+                {
+                    "user_id": uid,
+                    "user_name": str(r["user_name"] or ""),
+                    "username": str(r["username"] or ""),
+                    "aliases": alias_map.get(uid, ""),
+                    "msg_count": int(r["msg_count"] or 0),
+                    "group_count": int(r["group_count"] or 0),
+                    "last_seen_at": float(r["last_seen_at"] or 0.0),
+                    "last_chat_id": int(r["last_chat_id"] or 0),
+                    "last_chat_title": str(r["last_chat_title"] or ""),
+                    "watched": uid in watched_uids,
+                }
+            )
+        for r in id_only:
+            uid = int(r["user_id"])
+            if uid in seen_uids:
+                continue
+            items.append(
+                {
+                    "user_id": uid,
+                    "user_name": str(r["user_name"] or ""),
+                    "username": str(r["username"] or ""),
+                    "aliases": alias_map.get(uid, ""),
+                    "msg_count": 0,
+                    "group_count": 1 if int(r["last_chat_id"] or 0) < 0 else 0,
+                    "last_seen_at": float(r["last_seen_at"] or 0.0),
+                    "last_chat_id": int(r["last_chat_id"] or 0),
+                    "last_chat_title": str(r["last_chat_title"] or ""),
+                    "watched": uid in watched_uids,
+                }
+            )
+
+        if q:
+            scored: list[tuple[int, float, dict]] = []
+            for it in items:
+                uid_s = str(it["user_id"])
+                un = it["username"].lower()
+                nm = it["user_name"].lower()
+                al = it["aliases"].lower()
+                score = 0
+                if q == uid_s or q == un:
+                    score = 100
+                elif q == nm:
+                    score = 90
+                elif un and q in un:
+                    score = 75
+                elif nm and q in nm:
+                    score = 65
+                elif al and q in al:
+                    score = 50
+                elif q in uid_s:
+                    score = 40
+                if score > 0:
+                    scored.append((score, it["last_seen_at"], it))
+            scored.sort(key=lambda x: (-x[0], -x[1]))
+            return [x[2] for x in scored[:lim]]
+        items.sort(key=lambda x: (-x["last_seen_at"], -x["msg_count"]))
+        return items[:lim]
+
+    def resolve_member_target(self, query: str) -> dict | None:
+        """按数字 ID、@username、昵称或已学花名跨全群精准定位一名群友。"""
+        q = str(query or "").strip()
+        if not q:
+            return None
+        q_clean = q.lstrip("@").strip()
+        if q_clean.isdigit():
+            uid = int(q_clean)
+            hits = self.search_known_members(q_clean, limit=5)
+            for h in hits:
+                if int(h["user_id"]) == uid:
+                    return h
+            return {"user_id": uid, "user_name": "", "username": "", "msg_count": 0, "group_count": 0, "last_seen_at": 0.0}
+        hits = self.search_known_members(q_clean, limit=5)
+        if hits:
+            return hits[0]
+        # 兜底查历史曾用名表
+        low = q_clean.lower()
+        with self.connect() as c:
+            hr = c.execute(
+                """SELECT user_id, new_user_name, new_username
+                   FROM member_identity_history
+                   WHERE lower(old_username)=? OR lower(new_username)=?
+                      OR lower(old_user_name) LIKE ? OR lower(new_user_name) LIKE ?
+                   ORDER BY id DESC LIMIT 1""",
+                (low, low, f"%{low}%", f"%{low}%"),
+            ).fetchone()
+        if hr:
+            return self.resolve_member_target(str(hr["user_id"]))
+        return None
+
+    def get_member_dossier(
+        self,
+        *,
+        user_id: int = 0,
+        username: str = "",
+        query: str = "",
+        chat_id: int | None = None,
+        keyword: str = "",
+        recent_limit: int = 25,
+    ) -> dict | None:
+        """跨柴柴全部群聊聚合某位群友的完整动态档案（出没群、发言流水、24h 作息、改名记录、常聊对象、画像与监视状态）。"""
+        uid = int(user_id or 0)
+        uname = str(username or "").strip().lstrip("@").lower()
+        if uid <= 0:
+            resolved = self.resolve_member_target(uname or query)
+            if not resolved:
+                return None
+            uid = int(resolved["user_id"] or 0)
+            if not uname:
+                uname = str(resolved.get("username") or "").lstrip("@").lower()
+        if uid <= 0:
+            return None
+
+        lim = max(1, min(100, int(recent_limit)))
+        kw = str(keyword or "").strip().lower()
+        with self.connect() as c:
+            id_row = c.execute("SELECT * FROM member_identities WHERE user_id=?", (uid,)).fetchone()
+            latest_msg = c.execute(
+                "SELECT user_name, username, chat_id, chat_title, created_at FROM messages WHERE user_id=? ORDER BY created_at DESC LIMIT 1",
+                (uid,),
+            ).fetchone()
+            first_msg = c.execute(
+                "SELECT MIN(created_at) AS first_at, COUNT(*) AS total_cnt FROM messages WHERE user_id=?",
+                (uid,),
+            ).fetchone()
+            total_msgs = int((first_msg["total_cnt"] if first_msg else 0) or 0)
+            first_seen = float(
+                (id_row["first_seen_at"] if id_row and id_row["first_seen_at"] else 0)
+                or (first_msg["first_at"] if first_msg and first_msg["first_at"] else 0)
+                or 0.0
+            )
+            last_seen = max(
+                float((id_row["last_seen_at"] if id_row else 0) or 0.0),
+                float((latest_msg["created_at"] if latest_msg else 0) or 0.0),
+            )
+            disp_name = (
+                str(id_row["user_name"] or "").strip() if id_row else ""
+            ) or (str(latest_msg["user_name"] or "").strip() if latest_msg else "")
+            disp_uname = (
+                str(id_row["username"] or "").strip() if id_row else ""
+            ) or (str(latest_msg["username"] or "").strip() if latest_msg else "") or uname
+            last_cid = int(
+                (latest_msg["chat_id"] if latest_msg else 0)
+                or (id_row["last_chat_id"] if id_row else 0)
+                or 0
+            )
+            last_ctitle = (
+                str(latest_msg["chat_title"] or "").strip() if latest_msg else ""
+            ) or (str(id_row["last_chat_title"] or "").strip() if id_row else "")
+
+            # 各群出没分布（跨柴柴所有群！）
+            chat_rows = c.execute(
+                """SELECT m.chat_id,
+                          COALESCE(NULLIF(cs.title, ''), NULLIF(MAX(m.chat_title), ''), CAST(m.chat_id AS TEXT)) AS chat_title,
+                          COUNT(*) AS msg_count,
+                          MAX(m.created_at) AS last_at,
+                          MIN(m.created_at) AS first_at
+                   FROM messages m
+                   LEFT JOIN chat_settings cs ON cs.chat_id = m.chat_id
+                   WHERE m.user_id=? AND m.chat_id < 0
+                   GROUP BY m.chat_id
+                   ORDER BY last_at DESC""",
+                (uid,),
+            ).fetchall()
+            chats = [dict(r) for r in chat_rows]
+
+            # 近 30 天活跃天数 & 24 小时作息热力
+            cutoff_30d = time.time() - 30 * 86400
+            ts_rows = c.execute(
+                "SELECT day, created_at FROM messages WHERE user_id=? AND chat_id < 0 AND created_at >= ?",
+                (uid, cutoff_30d),
+            ).fetchall()
+            hourly = [0] * 24
+            active_days_set: set[str] = set()
+            for r in ts_rows:
+                if r["day"]:
+                    active_days_set.add(str(r["day"]))
+                try:
+                    h = datetime.fromtimestamp(float(r["created_at"]), self.tz).hour
+                    hourly[h] += 1
+                except Exception:
+                    pass
+
+            # 常回复互动对象 Top 5（跨全群）
+            contact_rows = c.execute(
+                """SELECT reply_to_user, COUNT(*) AS cnt
+                   FROM messages
+                   WHERE user_id=? AND chat_id < 0 AND reply_to_user <> ''
+                   GROUP BY reply_to_user
+                   ORDER BY cnt DESC
+                   LIMIT 6""",
+                (uid,),
+            ).fetchall()
+            top_contacts = [{"name": str(r["reply_to_user"]), "count": int(r["cnt"])} for r in contact_rows]
+
+            # 改名 / 换用户名历史
+            hist_rows = c.execute(
+                "SELECT * FROM member_identity_history WHERE user_id=? ORDER BY id DESC LIMIT 15",
+                (uid,),
+            ).fetchall()
+            identity_history = [dict(r) for r in hist_rows]
+
+            # 跨群柴柴性格画像
+            prof_rows = c.execute(
+                """SELECT mp.*, COALESCE(NULLIF(cs.title, ''), CAST(mp.chat_id AS TEXT)) AS chat_title
+                   FROM member_profiles mp
+                   LEFT JOIN chat_settings cs ON cs.chat_id = mp.chat_id
+                   WHERE mp.user_id=?
+                   ORDER BY mp.updated_at DESC""",
+                (uid,),
+            ).fetchall()
+            profiles = [dict(r) for r in prof_rows]
+
+            # 当前关联的监视规则
+            watch_rows = c.execute(
+                """SELECT * FROM member_watches
+                   WHERE target_user_id=? OR (?<>'' AND lower(target_username)=?)
+                   ORDER BY enabled DESC, id DESC""",
+                (uid, disp_uname.lower(), disp_uname.lower()),
+            ).fetchall()
+            watches = [self._hydrate_watch_row(dict(r)) for r in watch_rows]
+
+            # 跨全群近期发言流水（支持按单群 / 关键词筛选）
+            msg_clauses = ["m.user_id=?", "m.chat_id < 0"]
+            msg_params: list[Any] = [uid]
+            if chat_id is not None and int(chat_id) != 0:
+                msg_clauses.append("m.chat_id=?")
+                msg_params.append(int(chat_id))
+            if kw:
+                msg_clauses.append("lower(m.text) LIKE ?")
+                msg_params.append(f"%{kw}%")
+            msg_params.append(lim)
+            rec_rows = c.execute(
+                f"""SELECT m.id, m.day, m.chat_id,
+                           COALESCE(NULLIF(cs.title, ''), NULLIF(m.chat_title, ''), CAST(m.chat_id AS TEXT)) AS chat_title,
+                           m.message_id, m.thread_id, m.text, m.reply_to_user, m.reply_to_text, m.created_at
+                    FROM messages m
+                    LEFT JOIN chat_settings cs ON cs.chat_id = m.chat_id
+                    WHERE {' AND '.join(msg_clauses)}
+                    ORDER BY m.created_at DESC
+                    LIMIT ?""",
+                msg_params,
+            ).fetchall()
+            recent_messages = [dict(r) for r in rec_rows]
+
+            ev_rows = c.execute(
+                "SELECT * FROM watch_events WHERE target_user_id=? ORDER BY id DESC LIMIT 15",
+                (uid,),
+            ).fetchall()
+            watch_events = [dict(r) for r in ev_rows]
+
+        # 计算高峰活跃时段
+        ranked_hours = sorted([(cnt, h) for h, cnt in enumerate(hourly) if cnt > 0], reverse=True)
+        peak_hours = [f"{h:02d}:00–{(h + 1) % 24:02d}:00 ({cnt}条)" for cnt, h in ranked_hours[:3]]
+        late_night_cnt = sum(hourly[0:6])
+        total_30d = sum(hourly)
+
+        return {
+            "identity": {
+                "user_id": uid,
+                "user_name": disp_name or f"用户{uid}",
+                "username": disp_uname,
+                "first_seen_at": first_seen,
+                "last_seen_at": last_seen,
+                "last_chat_id": last_cid,
+                "last_chat_title": last_ctitle,
+            },
+            "total_messages": total_msgs,
+            "recent_30d_messages": total_30d,
+            "active_days_30d": len(active_days_set),
+            "late_night_ratio": round(late_night_cnt / total_30d, 2) if total_30d else 0.0,
+            "chats": chats,
+            "hourly_activity": hourly,
+            "peak_hours": peak_hours,
+            "top_contacts": top_contacts,
+            "identity_history": identity_history,
+            "profiles": profiles,
+            "watches": watches,
+            "recent_messages": recent_messages,
+            "watch_events": watch_events,
+        }
 
     # ── Maintenance ──────────────────────────────────────────
     def prune_old_data(self, keep_message_days: int = 30) -> None:

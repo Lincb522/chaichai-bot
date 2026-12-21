@@ -17,6 +17,7 @@ from zoneinfo import ZoneInfo
 
 from .bot_extensions import ChaiChaiExtensionsMixin
 from .bot_extensions_v2 import ChaiChaiExtensionsV2Mixin
+from .member_watch import ChaiChaiMemberWatchMixin
 from .turtle_soup import ChaiChaiTurtleSoupMixin, is_turtle_soup_bot_text
 from .horror_story import ChaiChaiHorrorStoryMixin, is_horror_story_bot_text
 from .config import Config
@@ -52,6 +53,7 @@ from .human_soul import (
     FOLLOWUP_SCENE_HINT,
     PUA_BOOST_ADDON,
     SOCIAL_BUDDY_GATE_PROMPT,
+    extract_persona_intent,
     extract_vibe_intent,
     has_pua_push,
     polish_human_reply,
@@ -61,9 +63,11 @@ from .skill_learner import (
     build_learned_skills_prompt_block,
     expand_skill_triggers,
     extract_natural_teach_intent,
+    extract_skill_song_query,
     extract_unlearn_intent,
     format_learned_skills_html,
     is_list_skills_intent,
+    is_music_player_skill,
     match_learned_skill_invocation,
     normalize_trigger,
     parse_teach_command_arg,
@@ -256,7 +260,7 @@ class _ReplyContextAPI:
             setattr(object.__getattribute__(self, "_raw_api"), name, value)
 
 
-class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiTurtleSoupMixin, ChaiChaiHorrorStoryMixin):
+class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiMemberWatchMixin, ChaiChaiTurtleSoupMixin, ChaiChaiHorrorStoryMixin):
     def __init__(self, config: Config, *, api: TelegramAPI | None = None):
         self.base_config = config
         self.storage = Storage(config.db_path, timezone=config.timezone)
@@ -683,8 +687,35 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiTu
                 self.handle_callback(upd["callback_query"])
             elif "my_chat_member" in upd and isinstance(upd["my_chat_member"], dict):
                 self._handle_my_chat_member(upd["my_chat_member"])
+            elif "chat_member" in upd and isinstance(upd["chat_member"], dict):
+                self._handle_chat_member_update(upd["chat_member"])
         except Exception:
             log.exception("error handling update %s", upd.get("update_id"))
+
+    def _handle_chat_member_update(self, cm: dict) -> None:
+        chat = cm.get("chat") or {}
+        chat_id = int(chat.get("id") or 0)
+        chat_type = str(chat.get("type") or "")
+        if chat_id >= 0 or chat_type not in {"group", "supergroup"}:
+            return
+        chat_title = str(chat.get("title") or chat.get("username") or "")
+        old_obj = cm.get("old_chat_member") or {}
+        new_obj = cm.get("new_chat_member") or {}
+        old_st = str(old_obj.get("status") or "")
+        new_st = str(new_obj.get("status") or "")
+        member = new_obj.get("user") or old_obj.get("user") or {}
+        in_states = {"creator", "administrator", "member", "restricted"}
+        out_states = {"left", "kicked"}
+        rt = self.runtime.get_all()
+        ts = float(cm.get("date") or time.time())
+        if old_st in out_states and new_st in in_states:
+            self._observe_member_membership(
+                chat_id=chat_id, chat_title=chat_title, member=member, event_type="join", rt=rt, created_at=ts
+            )
+        elif old_st in in_states and new_st in out_states:
+            self._observe_member_membership(
+                chat_id=chat_id, chat_title=chat_title, member=member, event_type="leave", rt=rt, created_at=ts
+            )
 
     def _handle_my_chat_member(self, mcm: dict) -> None:
         chat = mcm.get("chat") or {}
@@ -1566,7 +1597,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiTu
         cs = self.storage.get_chat_settings(chat_id) if chat_type != "private" else {}
         thread_id = int(msg["message_thread_id"]) if msg.get("message_thread_id") is not None else None
 
-        # 新人入群欢迎
+        # 新人入群欢迎 & 跨群成员进退群监视
         new_members = msg.get("new_chat_members")
         if chat_type != "private" and isinstance(new_members, list) and new_members:
             self._handle_new_members(
@@ -1576,6 +1607,26 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiTu
                 members=new_members,
                 chat_settings=cs,
                 rt=rt,
+            )
+            for nm in new_members:
+                if isinstance(nm, dict):
+                    self._observe_member_membership(
+                        chat_id=chat_id,
+                        chat_title=chat_title,
+                        member=nm,
+                        event_type="join",
+                        rt=rt,
+                        created_at=float(msg.get("date") or time.time()),
+                    )
+        left_member = msg.get("left_chat_member")
+        if chat_type != "private" and isinstance(left_member, dict) and left_member:
+            self._observe_member_membership(
+                chat_id=chat_id,
+                chat_title=chat_title,
+                member=left_member,
+                event_type="leave",
+                rt=rt,
+                created_at=float(msg.get("date") or time.time()),
             )
 
         sender = msg.get("from") or {}
@@ -1687,6 +1738,26 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiTu
 
         if is_bot or is_auto_forward:
             return
+        # 跨全群身份追踪、改名告警与群友监视（涵盖文字及图片/语音/贴纸等媒体发言）
+        if chat_type != "private" and chat_id < 0 and (text or media_tag):
+            self._observe_member_message(
+                chat_id=chat_id,
+                chat_type=chat_type,
+                chat_title=chat_title,
+                message_id=message_id,
+                thread_id=thread_id,
+                user_id=user_id,
+                user_name=user_name,
+                username=username,
+                is_bot=is_bot,
+                is_owner=is_owner,
+                text=text or media_tag,
+                reply_to_user=reply_to_uname,
+                reply_to_text=reply_to_snippet,
+                created_at=created_at,
+                cs=cs,
+                rt=rt,
+            )
         if (
             chat_type != "private"
             and chat_id < 0
@@ -1789,7 +1860,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiTu
                     "study", "learnreport", "learnmem", "distill", "purify", "me", "fixme",
                     "teach", "addskill", "skills", "skill", "unlearn", "delskill",
                 }
-                admin_cmds = {"chatid", "digest", "setdigest", "setfeedback", "feedbacks", "learn", "forget", "kb", "mute", "unmute", "status", "reloadkb", "persona", "mode", "vibe"}
+                admin_cmds = {"chatid", "digest", "setdigest", "setfeedback", "feedbacks", "learn", "forget", "kb", "mute", "unmute", "status", "reloadkb", "persona", "mode", "vibe", "watch", "unwatch", "spy", "track", "stalk", "whois"}
                 can_del = (base_cmd in public_cmds) or (base_cmd in admin_cmds and (is_owner or is_anon_admin))
                 if can_del and (not self.bot_username or t_bot == self.bot_username.lower()):
                     if self.api.delete_message(chat_id, message_id):
@@ -2085,6 +2156,35 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiTu
             return
         if decision.action == "reply_direct":
             dq_strip = decision.query.strip()
+            # -0.5 主人自然口语群友监视与跨全群查水表（仅主人可触发，支持艾特多人与 text_mention，暗中规则与档案强走私聊）
+            if self._try_handle_watch_natural(
+                text=dq_strip,
+                chat_id=chat_id,
+                chat_type=chat_type,
+                chat_title=chat_title,
+                message_id=eff_mid,
+                thread_id=thread_id,
+                user_id=user_id,
+                is_owner=is_owner,
+                reply_to=reply_to,
+                entities=entities,
+            ):
+                return
+            # -0.25 自然聊天换人设 / 弹出人设选择按钮卡片
+            p_intent = extract_persona_intent(dq_strip)
+            if p_intent is not None:
+                self._handle_persona_interaction(
+                    chat_id=chat_id,
+                    chat_type=chat_type,
+                    chat_title=chat_title,
+                    message_id=eff_mid,
+                    thread_id=thread_id,
+                    user_id=user_id,
+                    is_owner=is_owner,
+                    is_anon_admin=is_anon_admin,
+                    intent=p_intent,
+                )
+                return
             # 0. 自然语言调节群聊搭腔活跃度 / 查看已学技能 / 忘掉技能 / 现场教新指令
             vibe_lv = extract_vibe_intent(dq_strip)
             if vibe_lv is not None and chat_type != "private":
@@ -2990,6 +3090,21 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiTu
             )
             return True
 
+        if self._try_handle_watch_command(
+            cmd=cmd,
+            arg=arg,
+            chat_id=chat_id,
+            chat_type=chat_type,
+            chat_title=chat_title,
+            message_id=message_id,
+            thread_id=thread_id,
+            user_id=user_id,
+            is_owner=is_owner,
+            reply_to=reply_to,
+            entities=(raw_msg.get("entities") or raw_msg.get("caption_entities") or []) if isinstance(raw_msg, dict) else None,
+        ):
+            return True
+
         owner_cmds = {"digest", "setdigest", "setfeedback", "feedbacks", "learn", "forget", "kb", "mute", "unmute", "status", "reloadkb", "persona", "mode"}
         if cmd not in owner_cmds:
             return False
@@ -3008,25 +3123,27 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiTu
 
 
         if cmd == "persona":
-            personas = self.runtime.list_personas()
-            if not arg:
-                lines = ["<b>柴柴人设列表</b>（用 <code>/ccpersona id</code> 切换全局人设）"]
-                for p in personas:
-                    mark = " <b>[当前]</b>" if p.get("active") else ""
-                    lines.append(f"• <code>{html.escape(p['id'])}</code> — {html.escape(p['name'])}{mark}：{html.escape(p.get('subtitle') or '')}")
-                self.api.send_message(chat_id, "\n".join(lines), reply_to_message_id=message_id, thread_id=thread_id)
-                return True
-            try:
-                chosen = self.runtime.set_active_persona(arg.strip().lower())
-                self.reload_runtime()
-                self.api.send_message(
-                    chat_id,
-                    f"已切换全局人设为 <b>{html.escape(chosen['name'])}</b>（<code>{html.escape(chosen['id'])}</code>），0 秒生效！",
-                    reply_to_message_id=message_id,
-                    thread_id=thread_id,
-                )
-            except ValueError as exc:
-                self.api.send_message(chat_id, html.escape(str(exc)), reply_to_message_id=message_id, thread_id=thread_id)
+            clean_parg = arg.strip()
+            p_intent = (
+                {"action": "pick", "scope": ("group" if chat_type != "private" and chat_id < 0 else "global"), "target": ""}
+                if not clean_parg
+                else {
+                    "action": "set",
+                    "scope": ("global" if (chat_type == "private" or "全局" in clean_parg) else "group"),
+                    "target": clean_parg.replace("全局", "").strip(),
+                }
+            )
+            self._handle_persona_interaction(
+                chat_id=chat_id,
+                chat_type=chat_type,
+                chat_title=chat_title,
+                message_id=message_id,
+                thread_id=thread_id,
+                user_id=user_id,
+                is_owner=is_owner,
+                is_anon_admin=is_anon_admin,
+                intent=p_intent,
+            )
             return True
 
 
@@ -3778,16 +3895,21 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiTu
             "ai_prompt": "AI 灵活互动本事",
             "web_ai": "实时联网 + AI 本事",
             "static_reply": "固定秒回口令",
+            "music_play": "联动内置点歌机",
         }
         scope_label = "全群通用" if target_cid == 0 else "本群专属"
         m_label = mode_map.get(str(saved.get("exec_mode") or "ai_prompt"), "AI 本事")
         sample_phrases = [html.escape(p) for p in expand_skill_triggers(saved)[1:5]]
         ex_say = "」「".join([f"柴柴 {p}" for p in sample_phrases[:2]] or [f"柴柴 {trig}"])
         al_str = f"（各种随口说法都能听懂：<code>{' / '.join(sample_phrases)}</code> 等）" if sample_phrases else ""
+        extra_tip = (
+            "已自动接入柴柴内置多音源点歌机，直接喊歌名、说心情或发指令我就会用点歌机给你搜歌发音频！"
+            if str(saved.get("exec_mode") or "") == "music_play"
+            else f"不用背死板指令，平时聊天直接喊「{ex_say}」、<b>回复某条消息</b>说相关人话，或者现在直接说句「你试试」我就开整！"
+        )
         self.api.send_message(
             chat_id,
-            f"学会这招 <b>{trig}</b> 啦！{al_str}  <code>{m_label} · {scope_label}</code>\n"
-            f"不用背死板指令，平时聊天直接喊「{ex_say}」、<b>回复某条消息</b>说相关人话，或者现在直接说句「你试试」我就开整！",
+            f"学会这招 <b>{trig}</b> 啦！{al_str}  <code>{m_label} · {scope_label}</code>\n{extra_tip}",
             reply_to_message_id=(message_id or None),
             thread_id=thread_id,
         )
@@ -3955,6 +4077,29 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiTu
             )
             self.gate.note_bot_reply(chat_id, user_id)
             self.storage.record_bot_event(chat_id, user_id, "skill_exec", f"/{trig} [static]")
+            return
+        if is_music_player_skill(skill) and hasattr(self, "music"):
+            cs_cur = self.storage.get_chat_settings(chat_id) if (chat_type != "private" and chat_id < 0) else {}
+            music_allowed = bool(self.config.music_enabled) and (
+                chat_type == "private"
+                or (bool(cs_cur.get("music_enabled", True)) and not bool(cs_cur.get("music_muted", False)))
+            )
+            if not music_allowed:
+                self.api.send_message(
+                    chat_id,
+                    "汪～点歌机目前处于关闭或本群静音状态，去管理后台把点歌功能打开就能直接放歌啦！",
+                    reply_to_message_id=quote_id,
+                    thread_id=thread_id,
+                )
+                return
+            song_q, instant_flag = extract_skill_song_query(
+                skill,
+                user_arg=user_arg,
+                reply_text=reply_text,
+                llm=self.llm,
+            )
+            self.gate.note_bot_reply(chat_id, user_id)
+            self.storage.record_bot_event(chat_id, user_id, "skill_exec", f"/{trig} [music_play:{song_q or 'daily'}]")
             return
 
         if not self.llm.ready:
@@ -4666,21 +4811,234 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiTu
                 reply_to_text=" ".join(str(query or "").split())[:80],
             )
 
+    # ── Natural Persona Switching & Inline Picker ─────────────
+    @staticmethod
+    def _match_persona(personas: list[dict], query: str) -> dict | None:
+        q = str(query or "").strip().lower()
+        if not q:
+            return None
+        for p in personas:
+            if q == str(p.get("id") or "").lower() or q == str(p.get("name") or "").lower():
+                return p
+        for p in personas:
+            nm = str(p.get("name") or "").lower()
+            if q in nm or (len(nm) >= 2 and nm in q):
+                return p
+        for p in personas:
+            blob = f"{p.get('id', '')} {p.get('name', '')} {p.get('subtitle', '')}".lower()
+            if q in blob:
+                return p
+        return None
+
+    def _build_persona_picker_payload(
+        self,
+        chat_id: int,
+        chat_type: str,
+        *,
+        scope: str = "auto",
+        notice: str = "",
+    ) -> tuple[str, dict]:
+        personas = self.runtime.list_personas()
+        is_group = chat_type != "private" and int(chat_id) < 0
+        eff_scope = "global" if (not is_group or scope == "global") else "group"
+        global_p = self.runtime.get_persona()
+        cs = self.storage.get_chat_settings(chat_id) if is_group else {}
+        grp_pid = str(cs.get("persona_id") or "").strip() if is_group else ""
+        eff_p = self._effective_persona(chat_id)
+        selected_pid = str(global_p.get("id") or "") if eff_scope == "global" else str(eff_p.get("id") or "")
+
+        lines = ["<b>🎭 选择柴柴人设</b>"]
+        if notice:
+            lines.append(f"<i>{html.escape(notice)}</i>")
+        if is_group:
+            grp_tag = f"独立设为 <b>{html.escape(eff_p.get('name') or '')}</b>" if grp_pid else f"跟随全局（<b>{html.escape(global_p.get('name') or '')}</b>）"
+            lines.append(f"• 本群当前：{grp_tag}")
+            lines.append(f"• 全局默认：<b>{html.escape(global_p.get('name') or '')}</b>")
+            lines.append(
+                "• 点击下方按钮将："
+                + ("<b>仅切换本群人设</b>" if eff_scope == "group" else "<b>切换全局默认人设</b>")
+            )
+        else:
+            lines.append(f"• 全局当前：<b>{html.escape(global_p.get('name') or '')}</b>（点击下方按钮直接切换）")
+        lines.append("")
+        for p in personas:
+            pid = str(p.get("id") or "")
+            mark = " ✓" if pid == selected_pid else ""
+            sub = str(p.get("subtitle") or "").strip()
+            lines.append(f"• <b>{html.escape(str(p.get('name') or pid))}</b>{mark}" + (f" — {html.escape(sub)}" if sub else ""))
+
+        scope_code = "a" if eff_scope == "global" else "g"
+        rows: list[list[dict]] = []
+        row: list[dict] = []
+        for p in personas[:20]:
+            pid = str(p.get("id") or "")
+            nm = str(p.get("name") or pid)[:14]
+            label = f"✓ {nm}" if pid == selected_pid else nm
+            row.append({"text": label, "callback_data": f"ps:set:{scope_code}:{pid}"})
+            if len(row) == 2:
+                rows.append(row)
+                row = []
+        if row:
+            rows.append(row)
+        if is_group:
+            scope_row = [
+                {"text": ("· 仅切本群 ·" if eff_scope == "group" else "仅切本群"), "callback_data": "ps:scope:g:0"},
+                {"text": ("· 切全局默认 ·" if eff_scope == "global" else "切全局默认"), "callback_data": "ps:scope:a:0"},
+            ]
+            if grp_pid:
+                scope_row.append({"text": "恢复跟随全局", "callback_data": "ps:reset:g:0"})
+            rows.append(scope_row)
+        return "\n".join(lines), {"inline_keyboard": rows}
+
+    def _apply_persona_switch(
+        self,
+        *,
+        chat_id: int,
+        chat_type: str,
+        chat_title: str,
+        scope: str,
+        persona_id: str,
+        reset_to_global: bool = False,
+    ) -> tuple[dict, str]:
+        is_group = chat_type != "private" and int(chat_id) < 0
+        if reset_to_global and is_group:
+            cur_g = self.storage.get_chat_settings(chat_id)
+            self.storage.upsert_chat_settings(
+                chat_id,
+                {"title": chat_title or cur_g.get("title") or str(chat_id), "persona_id": ""},
+            )
+            eff = self.runtime.get_persona()
+            return eff, "本群已恢复跟随全局人设"
+        if not is_group or scope == "global":
+            chosen = self.runtime.set_active_persona(persona_id)
+            self.reload_runtime()
+            return chosen, "全局默认人设"
+        # 群聊默认仅切本群人设覆盖
+        chosen = self.runtime.get_persona(persona_id)
+        if str(chosen.get("id") or "") != persona_id:
+            raise ValueError(f"未找到人设：{persona_id}")
+        cur_g = self.storage.get_chat_settings(chat_id)
+        self.storage.upsert_chat_settings(
+            chat_id,
+            {"title": chat_title or cur_g.get("title") or str(chat_id), "persona_id": persona_id},
+        )
+        return chosen, "本群人设"
+
+    def _handle_persona_interaction(
+        self,
+        *,
+        chat_id: int,
+        chat_type: str,
+        chat_title: str,
+        message_id: int,
+        thread_id: int | None,
+        user_id: int,
+        is_owner: bool,
+        is_anon_admin: bool,
+        intent: dict,
+    ) -> None:
+        action = str(intent.get("action") or "pick")
+        scope = str(intent.get("scope") or "auto")
+        target = str(intent.get("target") or "").strip()
+        is_priv = bool(is_owner or is_anon_admin)
+
+        if action == "pick" or not target:
+            body, markup = self._build_persona_picker_payload(chat_id, chat_type, scope=scope)
+            if not is_priv:
+                body += "\n\n<i>（注：仅主人或管理员可点击按钮切换人设哦～）</i>"
+            self.api.send_message(
+                chat_id,
+                body,
+                reply_to_message_id=(message_id or None),
+                thread_id=thread_id,
+                reply_markup=markup,
+            )
+            self.gate.note_bot_reply(chat_id, user_id, bump_user_cooldown=False)
+            return
+
+        if not is_priv:
+            cur_p = self._effective_persona(chat_id)
+            self.api.send_message(
+                chat_id,
+                f"汪～我现在是 <b>{html.escape(str(cur_p.get('name') or '活泼小柴'))}</b>，换人设需要主人或管理员来操作哦！",
+                reply_to_message_id=(message_id or None),
+                thread_id=thread_id,
+            )
+            return
+
+        is_group = chat_type != "private" and int(chat_id) < 0
+        if target in {"默认", "默认人设", "还原", "恢复", "跟随全局", "原本", "原来的"}:
+            if is_group and scope != "global":
+                chosen, scope_lbl = self._apply_persona_switch(
+                    chat_id=chat_id, chat_type=chat_type, chat_title=chat_title,
+                    scope="group", persona_id="", reset_to_global=True,
+                )
+            else:
+                chosen, scope_lbl = self._apply_persona_switch(
+                    chat_id=chat_id, chat_type=chat_type, chat_title=chat_title,
+                    scope="global", persona_id="shiba_lively",
+                )
+            self.api.send_message(
+                chat_id,
+                f"好嘞，{scope_lbl}：<b>{html.escape(chosen['name'])}</b>（<code>{html.escape(chosen['id'])}</code>），0 秒生效！",
+                reply_to_message_id=(message_id or None),
+                thread_id=thread_id,
+                reply_markup={"inline_keyboard": [[{"text": "🎭 切换其他人设", "callback_data": f"ps:scope:{'g' if is_group else 'a'}:0"}]]},
+            )
+            self.gate.note_bot_reply(chat_id, user_id, bump_user_cooldown=False)
+            return
+
+        personas = self.runtime.list_personas()
+        matched = self._match_persona(personas, target)
+        if not matched:
+            body, markup = self._build_persona_picker_payload(
+                chat_id,
+                chat_type,
+                scope=scope,
+                notice=f"没找到叫「{target}」的人设，直接点下面按钮挑一个吧～",
+            )
+            self.api.send_message(
+                chat_id,
+                body,
+                reply_to_message_id=(message_id or None),
+                thread_id=thread_id,
+                reply_markup=markup,
+            )
+            self.gate.note_bot_reply(chat_id, user_id, bump_user_cooldown=False)
+            return
+
+        eff_scope = "global" if (scope == "global" or not is_group) else "group"
+        chosen, scope_lbl = self._apply_persona_switch(
+            chat_id=chat_id,
+            chat_type=chat_type,
+            chat_title=chat_title,
+            scope=eff_scope,
+            persona_id=str(matched["id"]),
+        )
+        sub = str(chosen.get("subtitle") or "").strip()
+        extra_btns = [{"text": "🎭 选其他人设", "callback_data": f"ps:scope:{'a' if eff_scope == 'global' else 'g'}:0"}]
+        if is_group and eff_scope == "group":
+            extra_btns.append({"text": "同步设为全局", "callback_data": f"ps:set:a:{chosen['id']}"})
+        self.api.send_message(
+            chat_id,
+            f"已切换{scope_lbl}为 <b>{html.escape(chosen['name'])}</b>"
+            + (f"（{html.escape(sub)}）" if sub else "")
+            + "，马上进入状态！",
+            reply_to_message_id=(message_id or None),
+            thread_id=thread_id,
+            reply_markup={"inline_keyboard": [extra_btns]},
+        )
+        self.gate.note_bot_reply(chat_id, user_id, bump_user_cooldown=False)
+
     
 
 
-    @staticmethod
 
 
-    @staticmethod
 
-    @staticmethod
 
-    @staticmethod
 
-    @staticmethod
 
-    @staticmethod
 
 
     # ── Callback Queries (Song Picker & Feedback Board Import) ──
@@ -4704,6 +5062,61 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiTu
         thread_id = int(msg["message_thread_id"]) if msg.get("message_thread_id") is not None else None
         if chat_id < 0:
             self._reply_ctx.info = (chat_id, user_name, is_owner)
+
+        if data.startswith("ps:"):
+            chat_obj = msg.get("chat") or {}
+            c_type = str(chat_obj.get("type") or ("group" if chat_id < 0 else "private"))
+            c_title = str(chat_obj.get("title") or chat_obj.get("username") or "")
+            is_priv = bool(is_owner or self._is_chat_admin_or_owner(chat_id, user_id, is_owner=is_owner, chat_type=c_type))
+            if not is_priv:
+                self.api.answer_callback_query(cq_id, "只有主人或群管理员可以帮柴柴换人设哦～", show_alert=True)
+                return
+            parts = data.split(":", 3)
+            act = parts[1] if len(parts) > 1 else ""
+            sc_code = parts[2] if len(parts) > 2 else "g"
+            val = parts[3] if len(parts) > 3 else ""
+            scope = "global" if sc_code == "a" else "group"
+            if act == "scope":
+                body, markup = self._build_persona_picker_payload(chat_id, c_type, scope=scope)
+                try:
+                    self.api.edit_message_text(chat_id, msg_id, body, reply_markup=markup, disable_preview=True)
+                except Exception:
+                    pass
+                self.api.answer_callback_query(cq_id, "已切换作用范围")
+                return
+            if act == "reset":
+                chosen, scope_lbl = self._apply_persona_switch(
+                    chat_id=chat_id, chat_type=c_type, chat_title=c_title,
+                    scope="group", persona_id="", reset_to_global=True,
+                )
+                body, markup = self._build_persona_picker_payload(
+                    chat_id, c_type, scope="group", notice=f"{scope_lbl}（{chosen['name']}）",
+                )
+                try:
+                    self.api.edit_message_text(chat_id, msg_id, body, reply_markup=markup, disable_preview=True)
+                except Exception:
+                    pass
+                self.api.answer_callback_query(cq_id, f"已恢复跟随全局：{chosen['name']}")
+                return
+            if act == "set" and val:
+                try:
+                    chosen, scope_lbl = self._apply_persona_switch(
+                        chat_id=chat_id, chat_type=c_type, chat_title=c_title,
+                        scope=scope, persona_id=val,
+                    )
+                    body, markup = self._build_persona_picker_payload(
+                        chat_id, c_type, scope=scope, notice=f"已切换{scope_lbl}为「{chosen['name']}」，0 秒生效！",
+                    )
+                    try:
+                        self.api.edit_message_text(chat_id, msg_id, body, reply_markup=markup, disable_preview=True)
+                    except Exception:
+                        pass
+                    self.api.answer_callback_query(cq_id, f"已切为 {chosen['name']}")
+                except ValueError as exc:
+                    self.api.answer_callback_query(cq_id, str(exc)[:100], show_alert=True)
+                return
+            self.api.answer_callback_query(cq_id)
+            return
 
         if self._try_handle_turtle_soup_callback(
             data=data,

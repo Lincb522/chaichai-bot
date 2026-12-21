@@ -105,7 +105,7 @@ class TelegramAPI:
             {
                 "offset": offset,
                 "timeout": timeout_sec,
-                "allowed_updates": ["message", "callback_query", "my_chat_member"],
+                "allowed_updates": ["message", "callback_query", "my_chat_member", "chat_member"],
             },
             timeout=timeout_sec + 12.0,
         ) or []

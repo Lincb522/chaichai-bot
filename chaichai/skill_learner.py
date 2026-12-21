@@ -42,6 +42,15 @@ _WEB_MODE_HINT_RE = re.compile(
     r"(联网|上网|全网|实时|最新|搜一下|搜索|查一下|热搜|新闻|头条|价格|行情|汇率|股价|比分|赛事|票房)",
     re.I,
 )
+_MUSIC_MODE_HINT_RE = re.compile(
+    r"(点歌|放歌|播歌|听歌|点播(?:歌曲|音乐|一?首)?|放一?首|来一?[首曲](?:歌|音乐|BGM)?|"
+    r"找一?首歌|搜一?首歌|推一?首歌|推荐一?首歌|发(?:音频|歌曲)|调用点歌机|用点歌机|放(?:首|个)?bgm)",
+    re.I,
+)
+_MUSIC_NON_PLAYER_RE = re.compile(
+    r"(写(?:一?首)?歌词|创作歌词|改写歌词|乐理|音乐史|分析歌词|翻译歌词)",
+    re.I,
+)
 _STATIC_MODE_HINT_RE = re.compile(
     r"^(?:固定回复|直接回(?:复)?|原样回复|秒回|口令回复)[\s:：]+(.+)$",
     re.I | re.S,
@@ -83,6 +92,11 @@ _COLLOQUIAL_INTENT_CLUSTERS: tuple[tuple[str, tuple[str, ...], tuple[str, ...]],
         "骂醒",
         ("骂醒", "打醒", "劝醒", "敲醒", "恋爱脑", "清醒一点"),
         ("骂醒", "骂醒他", "骂醒她", "骂醒我", "打醒他", "敲醒他", "劝醒他"),
+    ),
+    (
+        "放首歌",
+        ("点歌", "放歌", "播歌", "听歌", "放首歌", "来首歌", "推歌", "点播歌曲", "点首歌", "来一首", "点歌机"),
+        ("放首歌", "来首歌", "点首歌", "放一首", "听首歌", "播首歌", "来一曲", "推首歌", "给我放首歌"),
     ),
 )
 
@@ -164,8 +178,8 @@ EXTRACT_SKILL_PROMPT = """你是群友「柴柴」的自然语言本事/技能�
   "trigger": "不含斜杠的简短技能名（2-8字，用户没给就自动提炼，如 毒舌 / 早报 / 猛夸 / 说人话）",
   "aliases": ["5到8个自然的口语触发说法，如 损他、损一下、阴阳他、吐槽他、嘴他"],
   "description": "12-32字简述这招本事干嘛",
-  "exec_mode": "ai_prompt | web_ai | static_reply",
-  "prompt_template": "执行该技能时的具体要求与口吻风格（若是 static_reply 则填固定回复原文）",
+  "exec_mode": "ai_prompt | web_ai | static_reply | music_play",
+  "prompt_template": "执行该技能时的具体要求与口吻风格（若是 static_reply 则填固定回复原文；若是点歌/放歌/按心情播放音乐则 exec_mode 务必填 music_play，并把选歌规则写进 prompt_template）",
   "search_query": "仅当 exec_mode 为 web_ai 时填写默认搜索关键词（如 今日 科技 AI 头条新闻），否则空字符串"
 }"""
 
@@ -286,12 +300,15 @@ def validate_learned_skill(trigger: str, prompt_template: str) -> str | None:
     return None
 
 
-def _infer_exec_mode(kind_word: str, body: str) -> tuple[str, str, str]:
+def _infer_exec_mode(kind_word: str, body: str, trigger_hint: str = "") -> tuple[str, str, str]:
     """根据用户口语描述自动推断 (exec_mode, clean_prompt, default_search_query)。"""
     raw = str(body or "").strip()
+    blob = f"{trigger_hint} {raw}".strip()
     m_st = _STATIC_MODE_HINT_RE.match(raw)
     if m_st:
         return "static_reply", m_st.group(1).strip(), ""
+    if False:
+        return "music_play", raw, ""
     if kind_word == "口令" and len(raw) <= 180 and not any(
         w in raw for w in ("根据", "点评", "吐槽", "损", "骂", "阴阳", "翻译", "总结", "分析", "被回复", "对方", "扮演", "口吻", "语气", "联网", "搜索")
     ):
@@ -301,6 +318,101 @@ def _infer_exec_mode(kind_word: str, body: str) -> tuple[str, str, str]:
         sq = " ".join(sq.split())[:60]
         return "web_ai", raw, sq
     return "ai_prompt", raw, ""
+
+
+def is_music_player_skill(skill: dict[str, Any]) -> bool:
+    """判定已学技能是否应接入柴柴内置 MONO 多音源点歌机（同时兼容旧版存为 ai_prompt/web_ai 的点歌技能）。"""
+    em = str(skill.get("exec_mode") or "ai_prompt").strip().lower()
+    if em == "music_play":
+        return True
+    if em == "static_reply":
+        return False
+    blob = " ".join(
+        str(skill.get(k) or "") for k in ("trigger", "aliases", "description", "prompt_template")
+    )
+    if _MUSIC_NON_PLAYER_RE.search(blob):
+        return False
+    return bool(_MUSIC_MODE_HINT_RE.search(blob))
+
+
+def extract_skill_song_query(
+    skill: dict[str, Any],
+    *,
+    user_arg: str,
+    reply_text: str = "",
+    llm=None,
+) -> tuple[str, bool]:
+    """从动态点歌技能的触发输入与规则中提取供点歌机搜索的 (query, instant)。
+
+    - 若群友直接给了具体歌名/歌手（如「晴天」「周杰伦 稻香」），直接交给点歌机搜歌；
+    - 若群友只说了心情/风格/场景或由技能规则指定选歌偏好（如「来首深夜emo的歌」），
+      先让 LLM 按规则挑一首真实存在的「歌名 歌手」，再交给点歌机直发音频！
+    """
+    trig = normalize_trigger(skill.get("trigger", ""))
+    all_triggers = sorted(expand_skill_triggers(skill), key=len, reverse=True)
+    raw_in = " ".join(str(user_arg or "").split()).strip()
+    cleaned = raw_in
+    for tk in all_triggers:
+        if cleaned.lower().startswith(tk):
+            cleaned = cleaned[len(tk) :].strip(" ：:，,。!！?？~～")
+            break
+    cleaned = re.sub(
+        r"^(?:请|帮我|给我|替我|来|放|播|点|听|搜|找)(?:一?[首曲个])?(?:歌|歌曲|音乐|bgm)?[\s:：,，]*",
+        "",
+        cleaned,
+        flags=re.I,
+    ).strip(" ：:，,。!！?？~～《》「」\"'")
+
+    # 排除「你试试」「试试刚学的」这类热试占位词
+    if _TRY_RECENT_SKILL_RE.match(raw_in) or cleaned in {"他", "她", "我", "一下", "下", "看看", "刚学的"}:
+        cleaned = ""
+
+    # 判断 cleaned 是具体歌名/歌手，还是泛心情/风格请求（后者交给 LLM 按规则挑真实歌名）
+    mood_or_generic = bool(
+        not cleaned
+        or len(cleaned) > 36
+        or re.search(
+            r"(适合|心情|氛围|风格|随机|随便|推荐|好听|伤感|治愈|开心|燃|提神|催眠|睡觉|熬夜|深夜|emo|加班|学习|开车|运动|一首|首歌|听的)",
+            cleaned,
+            re.I,
+        )
+    )
+    if cleaned and not mood_or_generic:
+        return cleaned[:80], False
+
+    tpl = str(skill.get("prompt_template") or "").strip()
+    if llm is not None and getattr(llm, "ready", False) and (cleaned or reply_text or tpl):
+        sys_p = (
+            "你是群聊点歌机的选歌助手。根据群友当前要求和已学技能规则，挑选 1 首最契合的真实存在的知名歌曲（中文/英文/日韩均可）。\n"
+            "严格只输出一行「歌名 歌手」（不要书名号、不要序号、不要引号、不要任何解释，总长度不超过 30 字）。\n"
+            "例如：晴天 周杰伦"
+        )
+        u_parts = [f"技能规则：{tpl or trig}"]
+        if cleaned:
+            u_parts.append(f"群友要求：{cleaned}")
+        elif raw_in and raw_in != trig:
+            u_parts.append(f"群友原话：{raw_in}")
+        if reply_text:
+            u_parts.append(f"被回复的消息：{reply_text[:180]}")
+        try:
+            picked = llm.chat(
+                [{"role": "system", "content": sys_p}, {"role": "user", "content": "\n".join(u_parts)}],
+                temperature=0.85,
+                max_tokens=48,
+                reasoning_effort="none",
+                timeout_sec=14,
+            )
+            first_line = next((ln.strip() for ln in str(picked or "").splitlines() if ln.strip()), "")
+            first_line = re.sub(r"^(?:\d+[.、)\s]+|[-*•]\s*|推荐[:：]?\s*|歌名[:：]?\s*)", "", first_line)
+            first_line = first_line.strip(" 《》「」『』\"'“”。.!！")
+            if 1 <= len(first_line) <= 45:
+                return first_line, True
+        except Exception as exc:
+            log.debug("music skill LLM song pick fallback: %s", exc)
+
+    if cleaned:
+        return cleaned[:80], False
+    return "", False
 
 
 def extract_unlearn_intent(text: str) -> str | None:
@@ -334,7 +446,7 @@ def parse_teach_command_arg(arg: str, *, llm=None) -> dict[str, Any] | None:
     if left_part and right_part:
         names = [normalize_trigger(x) for x in re.split(r"[,，/、]+", left_part) if normalize_trigger(x)]
         if names:
-            mode, clean_body, sq = _infer_exec_mode("技能", right_part)
+            mode, clean_body, sq = _infer_exec_mode("技能", right_part, trigger_hint=names[0])
             trig, aliases_csv = auto_derive_skill_meta(clean_body, names[0], ",".join(names[1:]), exec_mode=mode)
             return {
                 "trigger": trig,
@@ -385,8 +497,10 @@ def _extract_via_llm(text: str, *, llm=None) -> dict[str, Any] | None:
     raw_al = parsed.get("aliases") or []
     raw_al_csv = ",".join(str(x) for x in raw_al) if isinstance(raw_al, list) else str(raw_al)
     em = str(parsed.get("exec_mode") or "ai_prompt").strip().lower()
-    if em not in {"ai_prompt", "web_ai", "static_reply"}:
+    if em not in {"ai_prompt", "web_ai", "static_reply", "music_play"}:
         em = "ai_prompt"
+    if False:
+        em = "music_play"
     trig, aliases_csv = auto_derive_skill_meta(pt, raw_trig, raw_al_csv, exec_mode=em)
     return {
         "trigger": trig,
@@ -410,7 +524,7 @@ def extract_natural_teach_intent(text: str, *, llm=None) -> dict[str, Any] | Non
         kind_w, raw_trig, raw_alias, body = m1.groups()
         # 防止把「学个指令 用最难听的话：不带脏字」里的长动词短语当成名字
         if not any(w in raw_trig for w in ("用最", "不要", "不带", "怎么", "如何")):
-            mode, clean_body, sq = _infer_exec_mode(str(kind_w or "技能"), body)
+            mode, clean_body, sq = _infer_exec_mode(str(kind_w or "技能"), body, trigger_hint=raw_trig)
             trig, aliases_csv = auto_derive_skill_meta(clean_body, raw_trig, str(raw_alias or ""), exec_mode=mode)
             return {
                 "trigger": trig,
@@ -425,7 +539,7 @@ def extract_natural_teach_intent(text: str, *, llm=None) -> dict[str, Any] | Non
     m2 = _IF_SOMEONE_TEACH_RE.match(s)
     if m2:
         t1, t2, body = m2.groups()
-        mode, clean_body, sq = _infer_exec_mode("技能", body)
+        mode, clean_body, sq = _infer_exec_mode("技能", body, trigger_hint=f"{t1} {t2 or ''}")
         trig, aliases_csv = auto_derive_skill_meta(clean_body, t1, str(t2 or ""), exec_mode=mode)
         return {
             "trigger": trig,
@@ -569,12 +683,14 @@ def match_learned_skill_invocation(
         if t_low in lookup:
             return lookup[t_low], clean
 
-        # 4a. 前缀匹配：如「损他两句」「毒舌一下楼上」「阴阳怪气一下他」「早报 科技」
-        for k in ordered_keys:
-            if t_low.startswith(k):
-                tail = trimmed[len(k) :].strip()
-                tail_clean = re.sub(r"^(?:一下|下|两句|几句|一顿|看看|这个|这条|他|她)[\s:：,，]*", "", tail).strip()
-                return lookup[k], (tail_clean or clean)
+        # 4a. 前缀匹配：先用原句（防止「来一曲」「来首歌」的「来」被误剥），再用去口语前缀句匹配
+        for cand_str in (clean_no_punct, trimmed):
+            cand_low = cand_str.lower()
+            for k in ordered_keys:
+                if cand_low.startswith(k):
+                    tail = cand_str[len(k) :].strip()
+                    tail_clean = re.sub(r"^(?:一下|下|两句|几句|一顿|看看|这个|这条|他|她)[\s:：,，]*", "", tail).strip()
+                    return lookup[k], (tail_clean or clean)
 
         # 4b. 自然口语祈使短句内含技能词/口语动作：如「给楼上来两句毒舌」「帮我狠狠损一下刚才那个人」「拿刚学的阴阳他两句」
         if is_direct_to_bot and len(clean_no_punct) <= 42 and "?" not in clean and "？" not in clean:
@@ -645,6 +761,7 @@ def format_learned_skills_html(chat_title: str, skills: list[dict[str, Any]]) ->
         "ai_prompt": "AI 互动本事",
         "web_ai": "实时联网技能",
         "static_reply": "快捷口令",
+        "music_play": "联动点歌机",
     }
     lines = [f"<b>{title} · 已学会的本事（共 {len(skills)} 项）</b>", ""]
     for sk in skills[:25]:
@@ -670,10 +787,12 @@ __all__ = [
     "build_learned_skills_prompt_block",
     "expand_skill_triggers",
     "extract_natural_teach_intent",
+    "extract_skill_song_query",
     "extract_unlearn_intent",
     "format_learned_skills_html",
     "infer_colloquial_aliases",
     "is_list_skills_intent",
+    "is_music_player_skill",
     "match_learned_skill_invocation",
     "normalize_trigger",
     "parse_teach_command_arg",

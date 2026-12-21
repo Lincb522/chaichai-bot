@@ -218,6 +218,7 @@ EDITABLE_SETTINGS_SPEC: dict[str, tuple[type, Any]] = {
     "social_followup_window_sec": (int, 95),
     "learned_skills_enabled": (bool, True),
     "learned_skills_allow_members": (bool, True),
+    "member_watch_enabled": (bool, True),
     "context_window_messages": (int, 10),
     "reply_quote_original": (bool, True),
     "allow_private_chat": (bool, True),

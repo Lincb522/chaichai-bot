@@ -122,6 +122,71 @@ def extract_vibe_intent(text: str) -> str | None:
     return "medium"
 
 
+_PERSONA_PICK_RE = re.compile(
+    r"^(?:请|麻烦|帮我|给我|让我|我想|我要|可以|能不能|来)?"
+    r"(?:(全局|所有群|本群|这个群)\s*)?"
+    r"(?:(?:换|切|切换|选|挑|选择|看看|查看|列出|展示)(?:一?[个下套种])?(?:新的)?(?:人设|性格|画风|说话风格|风格)"
+    r"|(?:你|柴柴)?(?:现在)?有哪些(?:人设|性格|风格)"
+    r"|人设(?:列表|菜单|选项|选择器)"
+    r"|(?:让我|给我)(?:选|挑)(?:一?个)?(?:要切什么|什么)?人设)[吧呀啊呢哦~～！!。?？]*$",
+    re.I,
+)
+
+_PERSONA_SET_PATTERNS = (
+    re.compile(
+        r"^(?:请|麻烦|帮我|给我)?(?:(全局|所有群|本群|这个群)\s*)?"
+        r"(?:把(?:你的)?(?:人设|性格|风格))?"
+        r"(?:换回|切回|恢复(?:为|成|到)?|还原(?:为|成|到)?|换(?:成|为|到|一个|个)?|切换(?:成|为|到)?|切(?:成|为|到)?|改成|改为|变成)\s*"
+        r"(?:(?:人设|性格|风格)\s*[:：]?\s*)?(.+?)(?:(?:的)?(?:人设|性格|风格|模式))?[吧呀啊哦~～！!。]*$",
+        re.I,
+    ),
+    re.compile(
+        r"^(?:(全局|所有群|本群|这个群)\s*)?(?:换人设|切人设|切换人设|人设)\s*[:：]?\s*(.+?)[吧呀啊哦~～！!。]*$",
+        re.I,
+    ),
+)
+
+
+def extract_persona_intent(text: str) -> dict | None:
+    """识别自然聊天里的「换人设 / 选人设 / 切换成某人设」意图。
+
+    返回:
+    - {"action": "pick", "scope": "auto"|"group"|"global", "target": ""} -> 弹出人设选择按钮卡片
+    - {"action": "set", "scope": "auto"|"group"|"global", "target": "..."} -> 直接切换或模糊匹配目标人设
+    """
+    s = " ".join(str(text or "").strip().split())
+    if not s or len(s) > 48:
+        return None
+
+    def _norm_scope(raw_scope: str | None, full: str) -> str:
+        tok = (raw_scope or "").strip()
+        if tok in {"全局", "所有群"} or "全局" in full or "所有群" in full:
+            return "global"
+        if tok in {"本群", "这个群"} or "本群" in full or "这个群" in full:
+            return "group"
+        return "auto"
+
+    m_pick = _PERSONA_PICK_RE.match(s)
+    if m_pick:
+        return {"action": "pick", "scope": _norm_scope(m_pick.group(1), s), "target": ""}
+
+    # 必须包含“人设/性格/画风/风格”或以“换人设/切人设”开头，避免把普通闲聊“换成另一个插件”误判成换人设
+    if not re.search(r"人设|性格|画风|风格", s):
+        return None
+
+    for pat in _PERSONA_SET_PATTERNS:
+        m = pat.match(s)
+        if not m:
+            continue
+        scope = _norm_scope(m.group(1), s)
+        target = (m.group(2) or "").strip(" ：:，,。!！?？~～「」『』\"'“”")
+        target = re.sub(r"^(?:一下|下|个|一个|成|为|到)\s*", "", target).strip()
+        if not target or target in {"其他", "别的", "另一个", "新的", "随便", "随机", "看看", "选", "选一个", "挑一个"}:
+            return {"action": "pick", "scope": scope, "target": ""}
+        return {"action": "set", "scope": scope, "target": target[:40]}
+    return None
+
+
 def mentions_bot_anywhere(text: str, bot_username: str, aliases: tuple[str, ...]) -> bool:
     """检测句子中间是否随口提到了柴柴（用于真人群友竖起耳朵接话）。"""
     low = str(text or "").lower()

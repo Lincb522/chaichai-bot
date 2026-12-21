@@ -364,6 +364,7 @@ const ICONS = {
   sliders: '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>',
   receipt: '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 7h8"/><path d="M8 11h8"/><path d="M8 15h5"/></svg>',
   brain: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 4.44-1.04Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-4.44-1.04Z"/></svg>',
+  eye: '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>',
   x: '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
 };
 
@@ -373,6 +374,7 @@ const NAV_ITEMS = [
   { id: 'prompts', label: '提示词管理', desc: '编辑系统/门控/日报/生图/识图/欢迎提示词，支持快照回滚', icon: 'prompt' },
   { id: 'kb', label: '知识库管理', desc: '在线编辑 自定义 Markdown 知识文档、动态 FAQ 与检索测试', icon: 'kb' },
   { id: 'social', label: '群友画像与记忆', desc: '平时默默学习大家聊的干货黑话，并了解每位群友的性格特征与说话方式', icon: 'brain' },
+  { id: 'watch', label: '群友监视', desc: '跨全群追踪目标群友发言、改名与进退群异动，支持暗中私聊报信、群内整活与跨群查水表', icon: 'eye' },
   { id: 'groups', label: '群组与规则', desc: '单群精细开关、人设覆盖、入群欢迎、关键词秒回与违禁词拦截', icon: 'groups' },
   { id: 'extensions', label: '能力扩展', desc: '多模态视觉探测、骨头商店兑奖、群抽奖、定时播报与金句骨头榜', icon: 'plug' },
   { id: 'image', label: '生图配置', desc: 'AI 绘图模型、风格预设、润色、配额防刷与在线试画预览', icon: 'image' },
@@ -433,6 +435,13 @@ const NAV_ITEMS = [
   socialChatFilter: 'all',
   socialSubTab: 'profiles',
   socialSearch: '',
+  watchData: { enabled: true, watches: [], events: [], groups: [], known_members: [] },
+  watchSubTab: 'rules',
+  watchEventTypeFilter: 'all',
+  watchDossier: null,
+  watchDossierQuery: '',
+  watchDossierChatFilter: '0',
+  watchDossierKeyword: '',
 };
 
 function esc(s) {
@@ -677,6 +686,10 @@ async function loadSection(sec, refresh = false) {
       state.socialData = await req('GET', `/api/social/overview${qStr}`);
       state.groups = state.socialData.chats || state.groups;
       renderSocial();
+    } else if (sec === 'watch') {
+      state.watchData = await req('GET', '/api/watch/overview');
+      state.groups = state.watchData.groups || state.groups;
+      renderWatch();
     } else if (sec === 'groups') {
       const [gRes, rRes, pRes, sRes, skRes] = await Promise.all([
         req('GET', '/api/groups'),
@@ -1485,7 +1498,7 @@ function renderGroups() {
         <div class="card">${editorHtml}</div>
       </div>`;
   } else if (state.groupsTab === 'skills') {
-    const modeLabel = { ai_prompt: 'AI 互动技能', web_ai: '实时联网技能', static_reply: '快捷口令' };
+    const modeLabel = { ai_prompt: 'AI 互动技能', web_ai: '实时联网技能', static_reply: '快捷口令', music_play: '联动点歌机' };
     const grpTitleMap = Object.fromEntries(state.groups.map((g) => [g.chat_id, g.title || String(g.chat_id)]));
     const sRows = skillsList.map((sk) => `
       <tr>
@@ -1736,6 +1749,7 @@ function openSkillModal(id) {
         <div class="field"><label>执行模式</label><select class="select" name="exec_mode">
           <option value="ai_prompt" ${sk.exec_mode === 'ai_prompt' ? 'selected' : ''}>AI 灵活互动技能（结合人设、群记忆与被回复消息）</option>
           <option value="web_ai" ${sk.exec_mode === 'web_ai' ? 'selected' : ''}>实时联网 + AI 技能（先搜全网最新资讯再用人话聊）</option>
+          
           <option value="static_reply" ${sk.exec_mode === 'static_reply' ? 'selected' : ''}>快捷固定口令（0 Token 秒回，支持 {user} {input}）</option>
         </select></div>
         <div class="field"><label>生效范围</label><select class="select" name="chat_id">${gOpts}</select></div>
@@ -4521,6 +4535,420 @@ async function deleteSocialMemory(id) {
     await req('DELETE', `/api/social/memories/${id}`);
     toast('已删除记忆');
     await loadSection('social', true);
+  } catch (err) { toast(err.message, 'err'); }
+}
+
+// ── Member Watch & Cross-Group Dossier Panel (跨全群群友监视) ──
+const WATCH_MODE_LABEL = {
+  stealth_dm: '暗中私聊报信',
+  group_roast: '群内公开整活',
+  both: '私聊报信 + 群内整活',
+};
+const WATCH_EVENT_LABEL = {
+  message: '群内发言',
+  keyword: '命中关键词',
+  comeback: '潜水冒泡',
+  rename: '改名/换号',
+  join: '加入群聊',
+  leave: '离开群聊',
+};
+
+function renderWatch() {
+  const root = document.getElementById('page-content');
+  const d = state.watchData || { enabled: true, watches: [], events: [], groups: [], known_members: [] };
+  const watches = d.watches || [];
+  const events = d.events || [];
+  const groups = d.groups || [];
+  const known = d.known_members || [];
+  const grpTitleMap = Object.fromEntries(groups.map((g) => [String(g.chat_id), g.title || String(g.chat_id)]));
+  const activeCount = watches.filter((w) => w.enabled).length;
+  const stealthCount = watches.filter((w) => w.enabled && (w.mode === 'stealth_dm' || w.mode === 'both')).length;
+  const roastCount = watches.filter((w) => w.enabled && (w.mode === 'group_roast' || w.mode === 'both')).length;
+  const totalHits = watches.reduce((s, w) => s + Number(w.hit_count || 0), 0);
+
+  let bodyHtml = '';
+  if (state.watchSubTab === 'rules') {
+    const rows = watches.map((w) => {
+      const scopeTxt = Number(w.scope_chat_id || 0) === 0
+        ? '<span class="pill ok">跨全群（含其他群）</span>'
+        : `<span class="pill">${esc(grpTitleMap[String(w.scope_chat_id)] || String(w.scope_chat_id))}</span>`;
+      const modeCls = w.mode === 'group_roast' ? 'warn' : (w.mode === 'both' ? 'info' : 'ok');
+      const triggers = [];
+      if (w.watch_messages) triggers.push(w.keywords ? `词:${w.keywords}` : '全部发言');
+      if (w.active_hours) triggers.push(`时段:${w.active_hours}`);
+      if (w.watch_rename) triggers.push('改名');
+      if (w.watch_membership) triggers.push('进退群');
+      if (Number(w.watch_comeback_hours || 0) > 0) triggers.push(`潜水>${w.watch_comeback_hours}h`);
+      return `
+        <tr>
+          <td>
+            <strong>${esc(w.target_name || w.target_username || ('用户 ' + w.target_user_id))}</strong>
+            <div style="font-size:11.5px;color:var(--text-dim)">
+              ${w.target_username ? `@${esc(w.target_username)} · ` : ''}${w.target_user_id ? `ID ${w.target_user_id}` : '待首次发言锁死 ID'}
+            </div>
+            ${w.note ? `<div style="font-size:11.5px;color:var(--text-muted);margin-top:2px">${esc(w.note)}</div>` : ''}
+          </td>
+          <td>${scopeTxt}</td>
+          <td>
+            <span class="pill ${modeCls}">${esc(WATCH_MODE_LABEL[w.mode] || w.mode)}</span>
+            ${w.roast_prompt ? `<div style="font-size:11px;color:var(--text-dim);max-width:190px;margin-top:3px">${esc(w.roast_prompt)}</div>` : ''}
+          </td>
+          <td style="font-size:12px;color:var(--text-muted);max-width:220px">${esc(triggers.join(' · ') || '无')}<div style="font-size:11px;color:var(--text-dim)">冷却 ${w.cooldown_sec}s</div></td>
+          <td><strong>${w.hit_count || 0}</strong> 次<div style="font-size:11px;color:var(--text-dim)">${w.last_hit_at ? fmtTime(w.last_hit_at) : '尚未命中'}</div></td>
+          <td><span class="pill ${w.enabled ? 'ok' : ''}">${w.enabled ? '监视中' : '已暂停'}</span></td>
+          <td style="white-space:nowrap">
+            ${w.target_user_id ? `<button class="btn btn-sm" type="button" onclick="openMemberDossier(${w.target_user_id})">查水表</button>` : ''}
+            <button class="btn btn-sm" type="button" onclick="openWatchModal(${w.id})">编辑</button>
+            <button class="btn btn-sm" type="button" onclick="toggleWatchRule(${w.id}, ${!w.enabled})">${w.enabled ? '暂停' : '启用'}</button>
+            <button class="btn btn-sm btn-danger" type="button" onclick="deleteWatchRule(${w.id})">${ICONS.trash}</button>
+          </td>
+        </tr>`;
+    }).join('') || '<tr><td colspan="7" class="empty">还没有监视目标。点右上角「新增监视」，或直接私聊柴柴说「帮我盯着 @某人」即可跨全群盯梢。</td></tr>';
+
+    bodyHtml = `
+      <div class="card">
+        <div class="card-head">
+          <div>
+            <h3 class="card-title">群友监视名单</h3>
+            <div class="card-sub">默认跨柴柴所在的全部群聊生效（含目标在其他群的发言、改名与进退群）；「暗中私聊报信」绝不会在群内暴露</div>
+          </div>
+          <div class="row">
+            <button class="btn btn-primary btn-sm" type="button" onclick="openWatchModal(0)">${ICONS.plus}<span>新增监视目标</span></button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>目标群友</th><th>监视范围</th><th>提醒 / 整活模式</th><th>触发条件</th><th>捕获统计</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      </div>`;
+  } else if (state.watchSubTab === 'events') {
+    const filteredEv = state.watchEventTypeFilter === 'all'
+      ? events
+      : events.filter((e) => e.event_type === state.watchEventTypeFilter);
+    const evRows = filteredEv.map((ev) => `
+      <tr>
+        <td style="white-space:nowrap;font-size:12px;color:var(--text-dim)">${fmtTime(ev.created_at)}</td>
+        <td><span class="pill ${ev.event_type === 'rename' || ev.event_type === 'leave' ? 'warn' : (ev.event_type === 'keyword' || ev.event_type === 'comeback' ? 'info' : 'ok')}">${esc(WATCH_EVENT_LABEL[ev.event_type] || ev.event_type)}</span></td>
+        <td>
+          <strong>${esc(ev.target_name || ev.target_username || ev.target_user_id)}</strong>
+          ${ev.target_user_id ? `<div style="font-size:11px;color:var(--text-dim)">ID ${ev.target_user_id}</div>` : ''}
+        </td>
+        <td><code>${esc(ev.chat_title || ev.chat_id)}</code></td>
+        <td style="max-width:340px;font-size:12.5px">
+          ${ev.summary ? `<div style="color:var(--text-muted);margin-bottom:2px">${esc(ev.summary)}</div>` : ''}
+          ${ev.raw_text ? `<div style="white-space:pre-wrap;word-break:break-word">${esc(ev.raw_text)}</div>` : ''}
+        </td>
+        <td style="white-space:nowrap;font-size:12px">
+          <span class="pill">${esc(ev.action_taken || 'logged')}</span>
+          ${ev.tg_link ? ` <a href="${esc(ev.tg_link)}" target="_blank" rel="noopener" style="margin-left:4px;font-size:12px">原消息↗</a>` : ''}
+        </td>
+      </tr>`).join('') || '<tr><td colspan="6" class="empty">暂无捕获记录</td></tr>';
+
+    bodyHtml = `
+      <div class="card">
+        <div class="card-head">
+          <div><h3 class="card-title">实时捕获事件流水</h3><div class="card-sub">记录所有被监视群友在各个群触发的发言、改名、进退群与潜水冒泡事件</div></div>
+          <div class="row">
+            <select class="select" style="width:auto;min-width:130px" onchange="state.watchEventTypeFilter=this.value;renderWatch()">
+              <option value="all" ${state.watchEventTypeFilter === 'all' ? 'selected' : ''}>全部事件类型</option>
+              ${Object.entries(WATCH_EVENT_LABEL).map(([k, v]) => `<option value="${k}" ${state.watchEventTypeFilter === k ? 'selected' : ''}>${v}</option>`).join('')}
+            </select>
+            <button class="btn btn-sm btn-danger" type="button" onclick="clearWatchEvents()">清空流水</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>时间</th><th>类型</th><th>目标群友</th><th>所在群</th><th>摘要 / 原文</th><th>动作 / 跳转</th></tr></thead>
+            <tbody>${evRows}</tbody>
+          </table>
+        </div>
+      </div>`;
+  } else {
+    const dos = state.watchDossier;
+    const quickChips = known.slice(0, 16).map((m) => `
+      <button class="btn btn-sm" type="button" onclick="openMemberDossier(${m.user_id})" title="在 ${m.group_count} 个群发过 ${m.msg_count} 条消息">
+        ${m.watched ? '👁️ ' : ''}${esc(m.user_name || m.username || m.user_id)} <span style="color:var(--text-dim);font-size:11px">(${m.group_count}群/${m.msg_count}条)</span>
+      </button>`).join('');
+
+    let dossierHtml = '<div class="empty">输入群友昵称、@用户名或数字 ID，或点上方最近活跃群友，查看 TA 在柴柴所有群里的发言与活动全景。</div>';
+    if (dos && dos.identity) {
+      const id = dos.identity;
+      const hourly = dos.hourly_activity || new Array(24).fill(0);
+      const maxH = Math.max(1, ...hourly);
+      const bars = hourly.map((cnt, h) => {
+        const pct = Math.max(4, Math.round((cnt / maxH) * 100));
+        const isNight = h < 6;
+        return `<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:3px" title="${String(h).padStart(2, '0')}:00 — ${cnt} 条">
+          <div style="width:100%;height:56px;display:flex;align-items:flex-end">
+            <div style="width:100%;height:${pct}%;border-radius:3px 3px 0 0;background:${cnt === 0 ? 'var(--border)' : (isNight ? 'var(--warn)' : 'var(--accent)')};opacity:${cnt === 0 ? 0.35 : 0.9}"></div>
+          </div>
+          <span style="font-size:10px;color:var(--text-dim)">${h % 3 === 0 ? h : ''}</span>
+        </div>`;
+      }).join('');
+
+      const chatPills = (dos.chats || []).map((c) => `
+        <button class="btn btn-sm ${String(state.watchDossierChatFilter) === String(c.chat_id) ? 'btn-primary' : ''}" type="button"
+          onclick="filterMemberDossier(${id.user_id}, '${c.chat_id}')">
+          ${esc(c.chat_title)} (${c.msg_count}条)
+        </button>`).join('');
+
+      const histHtml = (dos.identity_history || []).length
+        ? (dos.identity_history || []).map((h) => `<div style="font-size:12px;color:var(--text-muted);margin-bottom:4px"><code>${fmtTime(h.created_at)}</code> ${esc(h.old_user_name || '-')} ${h.old_username ? `(@${esc(h.old_username)})` : ''} → <strong>${esc(h.new_user_name || '-')}</strong> ${h.new_username ? `(@${esc(h.new_username)})` : ''}</div>`).join('')
+        : '<div style="font-size:12px;color:var(--text-dim)">暂无改名或更换用户名记录</div>';
+
+      const msgRows = (dos.recent_messages || []).map((m) => `
+        <tr>
+          <td style="white-space:nowrap;font-size:12px;color:var(--text-dim)">${fmtTime(m.created_at)}</td>
+          <td><code>${esc(m.chat_title || m.chat_id)}</code></td>
+          <td style="font-size:12.5px;white-space:pre-wrap;word-break:break-word">
+            ${m.reply_to_user ? `<div style="font-size:11px;color:var(--text-dim);margin-bottom:2px">回复 ${esc(m.reply_to_user)}：${esc(m.reply_to_text || '')}</div>` : ''}
+            ${esc(m.text || '')}
+          </td>
+          <td style="white-space:nowrap">${m.tg_link ? `<a href="${esc(m.tg_link)}" target="_blank" rel="noopener" style="font-size:12px">原消息↗</a>` : '-'}</td>
+        </tr>`).join('') || '<tr><td colspan="4" class="empty">当前筛选条件下暂无发言</td></tr>';
+
+      const hasActiveWatch = (dos.watches || []).some((w) => w.enabled);
+      dossierHtml = `
+        <div class="grid-4" style="margin-bottom:14px">
+          <div class="stat-box"><div class="stat-label">目标身份</div><div class="stat-val" style="font-size:16px">${esc(id.user_name)}</div><div style="font-size:11.5px;color:var(--text-dim)">${id.username ? `@${esc(id.username)} · ` : ''}ID ${id.user_id}</div></div>
+          <div class="stat-box"><div class="stat-label">跨群发言统计</div><div class="stat-val">${dos.total_messages}</div><div style="font-size:11.5px;color:var(--text-dim)">近30天 ${dos.recent_30d_messages} 条 · 出没 ${(dos.chats || []).length} 个群</div></div>
+          <div class="stat-box"><div class="stat-label">最近现身</div><div class="stat-val" style="font-size:15px">${id.last_seen_at ? fmtTime(id.last_seen_at) : '-'}</div><div style="font-size:11.5px;color:var(--text-dim)">${esc(id.last_chat_title || '-')}</div></div>
+          <div class="stat-box">
+            <div class="stat-label">监视状态</div>
+            <div style="margin-top:4px;display:flex;gap:8px;align-items:center">
+              <span class="pill ${hasActiveWatch ? 'ok' : ''}">${hasActiveWatch ? '已在监视名单' : '未监视'}</span>
+              <button class="btn btn-sm btn-primary" type="button" onclick="openWatchModalForMember(${id.user_id}, '${esc(id.username || '')}', '${esc(id.user_name || '')}')">${hasActiveWatch ? '新增/编辑规则' : '+ 加入监视'}</button>
+            </div>
+          </div>
+        </div>
+        <div class="grid-2" style="margin-bottom:14px">
+          <div class="card" style="margin:0">
+            <h4 style="margin:0 0 8px;font-size:13.5px">近 30 天 24 小时活跃作息（橙色为 0–6 点熬夜段）</h4>
+            <div style="display:flex;gap:3px;align-items:flex-end;padding-top:6px">${bars}</div>
+            <div style="font-size:11.5px;color:var(--text-dim);margin-top:6px">高峰时段：${esc((dos.peak_hours || []).join('、') || '样本不足')}</div>
+          </div>
+          <div class="card" style="margin:0">
+            <h4 style="margin:0 0 8px;font-size:13.5px">改名历史 & 常互动对象</h4>
+            ${histHtml}
+            <div style="font-size:12px;color:var(--text-muted);margin-top:8px"><strong>常回复：</strong>${esc((dos.top_contacts || []).map((x) => `${x.name}(${x.count})`).join('、') || '暂无')}</div>
+            ${(dos.profiles || []).length ? `<div style="font-size:12px;color:var(--text-muted);margin-top:6px"><strong>柴柴印象：</strong>${esc([dos.profiles[0].personality, dos.profiles[0].speaking_style].filter(Boolean).join('；').slice(0, 140))}</div>` : ''}
+          </div>
+        </div>
+        <div class="card" style="margin:0">
+          <div class="card-head">
+            <div><h4 style="margin:0;font-size:14px">跨全群近期发言流水</h4><div class="card-sub">按群切换或按词检索 TA 在柴柴所有群里的发言记录</div></div>
+            <div class="row">
+              <input id="dossier-kw" class="input" style="width:170px" placeholder="按发言关键词筛选" value="${esc(state.watchDossierKeyword)}" onkeydown="if(event.key==='Enter')filterMemberDossier(${id.user_id}, state.watchDossierChatFilter)">
+              <button class="btn btn-sm" type="button" onclick="filterMemberDossier(${id.user_id}, state.watchDossierChatFilter)">筛选</button>
+            </div>
+          </div>
+          <div class="filter-bar">
+            <button class="btn btn-sm ${String(state.watchDossierChatFilter) === '0' ? 'btn-primary' : ''}" type="button" onclick="filterMemberDossier(${id.user_id}, '0')">全部群 (${(dos.chats || []).length})</button>
+            ${chatPills}
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>时间</th><th>所在群</th><th>发言内容</th><th>直达</th></tr></thead>
+              <tbody>${msgRows}</tbody>
+            </table>
+          </div>
+        </div>`;
+    }
+
+    bodyHtml = `
+      <div class="card">
+        <div class="card-head">
+          <div><h3 class="card-title">跨全群群友动态档案（查水表）</h3><div class="card-sub">查看任意群友在柴柴所在的全部群聊中的发言流水、改名记录与 24 小时作息</div></div>
+          <div class="row">
+            <input id="dossier-search" class="input" style="width:220px" placeholder="输入昵称 / @用户名 / 数字ID" value="${esc(state.watchDossierQuery)}" onkeydown="if(event.key==='Enter')searchMemberDossier()">
+            <button class="btn btn-primary btn-sm" type="button" onclick="searchMemberDossier()">${ICONS.search}<span>查询档案</span></button>
+          </div>
+        </div>
+        ${quickChips ? `<div class="filter-bar" style="margin-bottom:14px"><span style="font-size:12px;color:var(--text-dim)">近期活跃：</span>${quickChips}</div>` : ''}
+        ${dossierHtml}
+      </div>`;
+  }
+
+  root.innerHTML = `
+    <div class="grid-4" style="margin-bottom:14px">
+      <div class="stat-box">
+        <div class="stat-label">群友监视总开关</div>
+        <div style="margin-top:4px;display:flex;align-items:center;justify-content:space-between">
+          <strong style="font-size:16px">${d.enabled ? '已开启' : '已关闭'}</strong>
+          <button class="btn btn-sm ${d.enabled ? '' : 'btn-primary'}" type="button" onclick="toggleWatchGlobal(${!d.enabled})">${d.enabled ? '暂停全局监视' : '立即开启'}</button>
+        </div>
+      </div>
+      <div class="stat-box"><div class="stat-label">生效监视规则</div><div class="stat-val">${activeCount} <span style="font-size:12px;font-weight:400;color:var(--text-dim)">/ ${watches.length} 条</span></div></div>
+      <div class="stat-box"><div class="stat-label">暗中私聊 / 群内整活</div><div class="stat-val">${stealthCount} / ${roastCount}</div></div>
+      <div class="stat-box"><div class="stat-label">累计捕获触发</div><div class="stat-val">${totalHits}</div></div>
+    </div>
+    <div class="tabs">
+      <button class="tab ${state.watchSubTab === 'rules' ? 'active' : ''}" type="button" onclick="state.watchSubTab='rules';renderWatch()">监视名单 (${watches.length})</button>
+      <button class="tab ${state.watchSubTab === 'events' ? 'active' : ''}" type="button" onclick="state.watchSubTab='events';renderWatch()">捕获事件流 (${events.length})</button>
+      <button class="tab ${state.watchSubTab === 'dossier' ? 'active' : ''}" type="button" onclick="state.watchSubTab='dossier';renderWatch()">跨全群查水表</button>
+    </div>
+    ${bodyHtml}`;
+}
+
+async function toggleWatchGlobal(enabled) {
+  try {
+    await req('POST', '/api/watch/settings', { member_watch_enabled: enabled });
+    state.watchData.enabled = enabled;
+    toast(enabled ? '已开启群友监视系统' : '已暂停全局群友监视');
+    renderWatch();
+  } catch (err) { toast(err.message, 'err'); }
+}
+
+function openWatchModalForMember(uid, username, name) {
+  openWatchModal(0, { target_user_id: uid, target_username: username, target_name: name });
+}
+
+function openWatchModal(id, preset = null) {
+  const d = state.watchData || { watches: [], groups: [], known_members: [] };
+  const w = (d.watches || []).find((x) => x.id === id) || Object.assign({
+    target_user_id: 0, target_username: '', target_name: '', scope_chat_id: 0,
+    mode: 'stealth_dm', watch_messages: true, watch_rename: true, watch_membership: true,
+    watch_comeback_hours: 24, keywords: '', active_hours: '', roast_prompt: '',
+    cooldown_sec: 60, note: '', enabled: true,
+  }, preset || {});
+  const knownOpts = (d.known_members || []).slice(0, 60).map((m) =>
+    `<option value="${m.user_id}|${esc(m.username || '')}|${esc(m.user_name || '')}">${esc(m.user_name || m.username || m.user_id)} ${m.username ? `(@${esc(m.username)})` : ''} · ${m.group_count}群/${m.msg_count}条</option>`
+  ).join('');
+  const grpOpts = (d.groups || []).map((g) =>
+    `<option value="${g.chat_id}" ${Number(w.scope_chat_id) === Number(g.chat_id) ? 'selected' : ''}>仅限：${esc(g.title || g.chat_id)}</option>`
+  ).join('');
+
+  openModal(id ? `编辑监视规则 #${id}` : '新增跨群监视目标', `
+    <form id="watch-form" class="form-stack">
+      ${!id && knownOpts ? `<div class="field"><label>从柴柴已见过的群友中快速选择（可选）</label>
+        <select class="select" onchange="if(this.value){const [u,h,n]=this.value.split('|');const f=document.getElementById('watch-form');f.target_user_id.value=u;f.target_username.value=h;f.target_name.value=n;}">
+          <option value="">— 选择群友自动填充 ID 与用户名 —</option>${knownOpts}
+        </select></div>` : ''}
+      <div class="grid-3">
+        <div class="field"><label>Telegram 数字 ID</label><input class="input" name="target_user_id" type="number" value="${w.target_user_id || ''}" placeholder="如 123456789"></div>
+        <div class="field"><label>@用户名（无 @）</label><input class="input" name="target_username" value="${esc(w.target_username || '')}" placeholder="如 zhangsan"></div>
+        <div class="field"><label>备注昵称</label><input class="input" name="target_name" value="${esc(w.target_name || '')}" placeholder="方便识别的名字"></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>监视范围</label><select class="select" name="scope_chat_id">
+          <option value="0" ${Number(w.scope_chat_id || 0) === 0 ? 'selected' : ''}>跨全群监视（柴柴所在的任意群聊）</option>
+          ${grpOpts}
+        </select></div>
+        <div class="field"><label>提醒与露面模式</label><select class="select" name="mode">
+          <option value="stealth_dm" ${w.mode === 'stealth_dm' ? 'selected' : ''}>暗中私聊报信（绝不在群里暴露）</option>
+          <option value="group_roast" ${w.mode === 'group_roast' ? 'selected' : ''}>群内公开整活（命中时在群里自然抓包调侃）</option>
+          <option value="both" ${w.mode === 'both' ? 'selected' : ''}>双管齐下（私聊报信 + 群内公开整活）</option>
+        </select></div>
+      </div>
+      <div class="grid-3">
+        <div class="field"><label>发言关键词过滤（留空监控全部发言）</label><input class="input" name="keywords" value="${esc(w.keywords || '')}" placeholder="逗号分隔，如 出差,涨价"></div>
+        <div class="field"><label>监控时段（留空全天生效）</label><input class="input" name="active_hours" value="${esc(w.active_hours || '')}" placeholder="如 00:00-06:00"></div>
+        <div class="field"><label>发言提醒冷却（秒）</label><input class="input" name="cooldown_sec" type="number" min="0" max="86400" value="${w.cooldown_sec ?? 60}"></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>跨群潜水归来阈值（小时，0 关闭）</label><input class="input" name="watch_comeback_hours" type="number" min="0" max="720" value="${w.watch_comeback_hours ?? 24}"></div>
+        <div class="field"><label>主人备注</label><input class="input" name="note" value="${esc(w.note || '')}" placeholder="例如：核心群友 / 熬夜党"></div>
+      </div>
+      <div class="field"><label>群内公开整活风格要求（仅「群内整活 / 双管齐下」模式生效）</label><input class="input" name="roast_prompt" value="${esc(w.roast_prompt || '')}" placeholder="例如：抓住他熬夜说话就阴阳怪气催他去睡觉"></div>
+      <div class="row" style="gap:16px;flex-wrap:wrap">
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" name="watch_messages" ${w.watch_messages !== false ? 'checked' : ''}> 监听发言</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" name="watch_rename" ${w.watch_rename !== false ? 'checked' : ''}> 监听改名/换用户名</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" name="watch_membership" ${w.watch_membership !== false ? 'checked' : ''}> 监听进退群</label>
+        <label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" name="enabled" ${w.enabled !== false ? 'checked' : ''}> 立即启用</label>
+      </div>
+    </form>
+  `, async () => {
+    const f = document.getElementById('watch-form');
+    const payload = {
+      target_user_id: Number(f.target_user_id.value || 0),
+      target_username: f.target_username.value.trim(),
+      target_name: f.target_name.value.trim(),
+      scope_chat_id: Number(f.scope_chat_id.value || 0),
+      mode: f.mode.value,
+      keywords: f.keywords.value.trim(),
+      active_hours: f.active_hours.value.trim(),
+      cooldown_sec: Number(f.cooldown_sec.value || 0),
+      watch_comeback_hours: Number(f.watch_comeback_hours.value || 0),
+      roast_prompt: f.roast_prompt.value.trim(),
+      note: f.note.value.trim(),
+      watch_messages: f.watch_messages.checked,
+      watch_rename: f.watch_rename.checked,
+      watch_membership: f.watch_membership.checked,
+      enabled: f.enabled.checked,
+    };
+    const res = id ? await req('PUT', `/api/watch/rules/${id}`, payload) : await req('POST', '/api/watch/rules', payload);
+    state.watchData.watches = res.watches || [];
+    toast(id ? '监视规则已更新' : '已添加群友监视规则');
+    renderWatch();
+  });
+}
+
+async function toggleWatchRule(id, enabled) {
+  try {
+    const res = await req('PUT', `/api/watch/rules/${id}`, { enabled });
+    state.watchData.watches = res.watches || [];
+    toast(enabled ? '已恢复监视' : '已暂停监视');
+    renderWatch();
+  } catch (err) { toast(err.message, 'err'); }
+}
+
+async function deleteWatchRule(id) {
+  if (!confirm('确定删除这条群友监视规则吗？')) return;
+  try {
+    const res = await req('DELETE', `/api/watch/rules/${id}`);
+    state.watchData.watches = res.watches || [];
+    toast('已删除监视规则');
+    renderWatch();
+  } catch (err) { toast(err.message, 'err'); }
+}
+
+async function clearWatchEvents() {
+  if (!confirm('确定清空所有监视捕获流水吗？')) return;
+  try {
+    await req('DELETE', '/api/watch/events');
+    state.watchData.events = [];
+    toast('捕获流水已清空');
+    renderWatch();
+  } catch (err) { toast(err.message, 'err'); }
+}
+
+async function openMemberDossier(userId) {
+  state.watchSubTab = 'dossier';
+  state.watchDossierChatFilter = '0';
+  state.watchDossierKeyword = '';
+  try {
+    const res = await req('GET', `/api/watch/dossier?user_id=${encodeURIComponent(userId)}&limit=40`);
+    state.watchDossier = res.dossier;
+    state.watchDossierQuery = res.dossier?.identity?.user_name || String(userId);
+    renderWatch();
+  } catch (err) { toast(err.message, 'err'); }
+}
+
+async function searchMemberDossier() {
+  const q = (document.getElementById('dossier-search')?.value || '').trim();
+  if (!q) return toast('请输入群友昵称、@用户名或数字 ID', 'err');
+  state.watchDossierQuery = q;
+  state.watchDossierChatFilter = '0';
+  state.watchDossierKeyword = '';
+  try {
+    const res = await req('GET', `/api/watch/dossier?q=${encodeURIComponent(q)}&limit=40`);
+    state.watchDossier = res.dossier;
+    renderWatch();
+  } catch (err) { toast(err.message, 'err'); }
+}
+
+async function filterMemberDossier(userId, chatId) {
+  state.watchDossierChatFilter = String(chatId || '0');
+  state.watchDossierKeyword = (document.getElementById('dossier-kw')?.value || state.watchDossierKeyword || '').trim();
+  const qs = [`user_id=${encodeURIComponent(userId)}`, 'limit=50'];
+  if (state.watchDossierChatFilter !== '0') qs.push(`chat_id=${encodeURIComponent(state.watchDossierChatFilter)}`);
+  if (state.watchDossierKeyword) qs.push(`keyword=${encodeURIComponent(state.watchDossierKeyword)}`);
+  try {
+    const res = await req('GET', `/api/watch/dossier?${qs.join('&')}`);
+    state.watchDossier = res.dossier;
+    renderWatch();
   } catch (err) { toast(err.message, 'err'); }
 }
 
