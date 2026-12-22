@@ -282,9 +282,33 @@ tr:hover td{background:rgba(127,150,175,.04)}
 .soc-soul-box-body{font-size:12.8px;line-height:1.58;color:var(--text)}
 
 .prof-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
-.prof-card{background:var(--bg-card);border:1px solid var(--border);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:12px;transition:border-color .16s ease,box-shadow .16s ease}
+.prof-card{position:relative;overflow:hidden;background:var(--bg-card);border:1px solid var(--border);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:12px;transition:border-color .22s ease,box-shadow .22s ease,transform .22s ease}
 .prof-card:hover{border-color:var(--border-strong)}
 .prof-card.is-owner{border-color:rgba(240,180,76,.48);background:linear-gradient(180deg,rgba(240,180,76,.06),transparent 92px),var(--bg-card)}
+.prof-card.is-reanalyzing{border-color:var(--info);box-shadow:0 0 0 2px var(--info-soft)}
+.prof-card.is-reanalyzing::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(110deg,transparent 25%,rgba(90,169,250,.11) 50%,transparent 75%);background-size:220% 100%;animation:profShimmer 1.45s linear infinite}
+.prof-card.just-updated{animation:profDonePop .55s cubic-bezier(.22,1,.36,1),profGlowFade 1.8s ease-out}
+.prof-reanalyzing-bar{display:flex;align-items:center;gap:8px;padding:7px 11px;border-radius:9px;background:var(--info-soft);border:1px solid rgba(90,169,250,.32);font-size:12px;color:var(--text);font-weight:550;animation:profSlideIn .22s ease-out}
+.prof-spinner{width:13px;height:13px;border-radius:99px;border:2px solid rgba(90,169,250,.28);border-top-color:var(--info);animation:profSpin .75s linear infinite;flex-shrink:0;display:inline-block}
+.rebuild-stage{background:var(--bg-card);border:1px solid rgba(90,169,250,.42);border-radius:14px;padding:15px 18px;margin-bottom:14px;box-shadow:0 6px 24px rgba(0,0,0,.16);animation:profSlideIn .28s cubic-bezier(.22,1,.36,1)}
+.rebuild-stage.is-done{border-color:rgba(47,220,191,.5)}
+.rebuild-stage-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.rebuild-stage-user{display:flex;align-items:center;gap:10px;min-width:0}
+.rebuild-orbit-dot{width:10px;height:10px;border-radius:99px;background:var(--info);position:relative;flex-shrink:0}
+.rebuild-orbit-dot::after{content:"";position:absolute;inset:-4px;border-radius:99px;border:2px solid var(--info);opacity:.5;animation:profPulseRing 1.3s ease-out infinite}
+.rebuild-stage.is-done .rebuild-orbit-dot{background:var(--accent)}
+.rebuild-stage.is-done .rebuild-orbit-dot::after{animation:none;opacity:0}
+.rebuild-track{width:100%;height:8px;border-radius:99px;background:var(--bg-input);border:1px solid var(--border);overflow:hidden;position:relative}
+.rebuild-fill{height:100%;border-radius:99px;background:linear-gradient(90deg,var(--info),#7cc2ff,var(--info));background-size:200% 100%;transition:width .48s cubic-bezier(.22,1,.36,1);animation:profShimmer 1.6s linear infinite}
+.rebuild-stage.is-done .rebuild-fill{background:var(--accent);animation:none}
+.rebuild-stage-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px;font-size:12px;color:var(--text-muted);flex-wrap:wrap}
+@keyframes profShimmer{0%{background-position:200% 0}100%{background-position:-200% 0}}
+@keyframes profSpin{to{transform:rotate(360deg)}}
+@keyframes profPulseRing{0%{transform:scale(.85);opacity:.65}100%{transform:scale(1.9);opacity:0}}
+@keyframes profSlideIn{0%{opacity:0;transform:translateY(-6px)}100%{opacity:1;transform:translateY(0)}}
+@keyframes profDonePop{0%{transform:scale(.988)}45%{transform:scale(1.01)}100%{transform:scale(1)}}
+@keyframes profGlowFade{0%{box-shadow:0 0 0 2.5px rgba(47,220,191,.55)}100%{box-shadow:0 0 0 0 rgba(47,220,191,0)}}
+@media (prefers-reduced-motion:reduce){.prof-card.is-reanalyzing::after,.prof-spinner,.rebuild-orbit-dot::after,.rebuild-fill,.prof-card.just-updated,.rebuild-stage{animation:none!important}}
 .prof-top{display:flex;align-items:flex-start;gap:12px}
 .prof-avatar-wrap{position:relative;flex-shrink:0;width:46px;height:46px}
 .prof-avatar-wrap.mini{width:34px;height:34px}
@@ -451,6 +475,7 @@ const NAV_ITEMS = [
   { id: 'personas', label: '人设切换', desc: '一键切换柴柴性格与说话风格，支持自定义人设', icon: 'persona' },
   { id: 'prompts', label: '提示词管理', desc: '编辑系统/门控/日报/生图/识图/欢迎提示词，支持快照回滚', icon: 'prompt' },
   { id: 'kb', label: '知识库管理', desc: '在线编辑 自定义 Markdown 知识文档、动态 FAQ 与检索测试', icon: 'kb' },
+  { id: 'skills', label: 'Skill 大脑', desc: '安装、管理、学习调用标准 SKILL.md 技能包，并高密度蒸馏内化到柴柴大脑', icon: 'spark' },
   { id: 'social', label: '群友画像与记忆', desc: '平时默默学习大家聊的干货黑话，并了解每位群友的性格特征与说话方式', icon: 'brain' },
   { id: 'watch', label: '群友监视', desc: '跨全群追踪目标群友发言、改名与进退群异动，支持暗中私聊报信、群内整活与跨群查水表', icon: 'eye' },
   { id: 'permissions', label: '权限授权', desc: '动态给指定群友开通或收回换人设、监视、活跃度静音、爬楼、技能与活动主持权限', icon: 'key' },
@@ -514,6 +539,9 @@ const NAV_ITEMS = [
   socialChatFilter: 'all',
   socialSubTab: 'profiles',
   socialSearch: '',
+  skillBrainData: { skills: [], brain: null, presets: [], learned_skills: [], groups: [] },
+  skillBrainTab: 'installed',
+  skillBrainSearch: '',
   watchData: { enabled: true, watches: [], events: [], groups: [], known_members: [] },
   watchSubTab: 'rules',
   watchEventTypeFilter: 'all',
@@ -780,6 +808,11 @@ async function loadSection(sec, refresh = false) {
         await selectKbFile(state.kbFiles[0].name, false);
       }
       renderKB();
+    } else if (sec === 'skills') {
+      state.skillBrainData = await req('GET', '/api/skill-brain/overview');
+      state.skills = state.skillBrainData.learned_skills || state.skills;
+      state.groups = state.skillBrainData.groups || state.groups;
+      renderSkillBrain();
     } else if (sec === 'social') {
       const qsParts = [];
       if (state.socialChatFilter && state.socialChatFilter !== 'all') qsParts.push(`chat_id=${encodeURIComponent(state.socialChatFilter)}`);
@@ -2428,14 +2461,23 @@ function renderExtensions() {
         <td>${r.guess_wins} 次</td>
         <td><code>${esc(r.last_checkin_day || '-')}</code></td>
       </tr>`).join('') || '<tr><td colspan="6" class="empty">该群暂无签到或猜电影积分记录</td></tr>';
-    const quoteRows = (f.quotes || []).map((q) => `
+    const quoteRows = (f.quotes || []).map((q) => {
+      const src = String(q.source || 'manual');
+      const srcPill = src === 'auto'
+        ? '<span class="pill info" style="font-size:10.5px">自动精选</span>'
+        : '<span class="pill ok" style="font-size:10.5px">人工收藏</span>';
+      return `
       <tr>
         <td><code>#${q.id}</code></td>
         <td><strong>${esc(q.author_name)}</strong><div style="font-size:11px;color:var(--text-dim)">${esc(q.chat_title || q.chat_id)}</div></td>
-        <td style="max-width:340px;white-space:pre-wrap;font-size:12.5px">${esc(q.text)}</td>
-        <td style="font-size:12px;color:var(--text-muted)">${esc(q.saved_by_name || '-')} · ${fmtTime(q.created_at)}</td>
+        <td style="max-width:340px;white-space:pre-wrap;font-size:12.5px">
+          <div>${esc(q.text)}</div>
+          ${q.context_note ? `<div style="font-size:11px;color:var(--text-dim);margin-top:3px">💡 ${esc(q.context_note)}</div>` : ''}
+        </td>
+        <td style="font-size:12px;color:var(--text-muted)">${srcPill}<div style="margin-top:3px">${esc(q.saved_by_name || '-')} · ${fmtTime(q.created_at)}</div></td>
         <td><button class="btn btn-sm btn-danger" type="button" onclick="deleteFunQuote(${q.id})">${ICONS.trash}</button></td>
-      </tr>`).join('') || '<tr><td colspan="5" class="empty">还没有收藏金句，群内回复消息发 /ccquote 即可入墙</td></tr>';
+      </tr>`;
+    }).join('') || '<tr><td colspan="5" class="empty">还没有收藏金句，群内回复消息发 /ccquote 即可入墙</td></tr>';
 
     body = `
       <div class="grid grid-2" style="margin-bottom:14px">
@@ -2448,7 +2490,8 @@ function renderExtensions() {
         </div>
         <div class="card">
           <div class="card-head">
-            <div><h3 class="card-title">群友金句墙（最新 50 条）</h3><div class="card-sub">支持管理员一键移除不合适内容</div></div>
+            <div><h3 class="card-title">群友金句墙（最新 50 条）</h3><div class="card-sub">自动精选需通过硬门禁 + 毒舌主编二次终审；支持一键复审清理存量假金句</div></div>
+            <button class="btn btn-sm" type="button" onclick="pruneAutoFunQuotes(this)">🧹 净化假金句</button>
           </div>
           <div class="table-wrap"><table><thead><tr><th>编号</th><th>发言人</th><th>金句内容</th><th>收藏信息</th><th>操作</th></tr></thead><tbody>${quoteRows}</tbody></table></div>
         </div>
@@ -3089,6 +3132,21 @@ async function deleteFunQuote(id) {
     renderExtensions();
     toast('已删除金句');
   } catch (err) { toast(err.message, 'err'); }
+}
+
+async function pruneAutoFunQuotes(btn) {
+  if (!confirm('将用新版硬门禁 + 毒舌主编复审所有「自动精选」金句，自动清理莫名其妙的假金句（绝不删人工收藏）。确定开始吗？')) return;
+  if (btn) { btn.disabled = true; btn.textContent = '复审净化中…'; }
+  try {
+    const res = await req('POST', '/api/fun/quotes/prune', { chat_id: 0 });
+    state.funSummary.quotes = res.quotes || [];
+    renderExtensions();
+    toast(`复审完成：共检 ${res.checked || 0} 条自动金句，清理 ${res.removed || 0} 条，保留 ${res.kept || 0} 条真金句`);
+  } catch (err) {
+    toast(err.message, 'err');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '🧹 净化假金句'; }
+  }
 }
 
 // ── 6. Image Generation ─────────────────────────────────────
@@ -4505,18 +4563,12 @@ function renderSocial() {
   const learnTargetCid = state.socialChatFilter !== 'all' ? state.socialChatFilter : (chats[0] ? String(chats[0].chat_id) : '');
 
   const runningJobs = Object.values(jobs).filter((jb) => jb && jb.running);
-  const jobBannerHtml = runningJobs.length ? `
-    <div class="card" style="margin-bottom:14px;border-left:3px solid var(--accent);background:var(--bg-elev)">
-      ${runningJobs.map((jb) => `
-        <div class="row-between" style="gap:8px;flex-wrap:wrap">
-          <div><strong>✨ ${esc(chatNameMap[String(jb.chat_id)] || jb.chat_id)}</strong> · ${esc(jb.phase || '后台深度分析中…')}</div>
-          <div style="font-size:12px;color:var(--text-muted)">${esc(jb.detail || '每 3 秒自动刷新最新结果')}</div>
-        </div>
-      `).join('')}
-    </div>` : '';
-  if (window._socialJobTimer) { clearTimeout(window._socialJobTimer); window._socialJobTimer = null; }
+  const jobBannerHtml = `<div id="soc-job-stage">${_renderSocialJobsStageHtml(runningJobs, chatNameMap)}</div>`;
   if (runningJobs.length && state.section === 'social') {
-    window._socialJobTimer = setTimeout(() => { if (state.section === 'social') loadSection('social', true); }, 3000);
+    _scheduleSocialJobsPoll();
+  } else if (window._socialJobTimer) {
+    clearTimeout(window._socialJobTimer);
+    window._socialJobTimer = null;
   }
 
   const covHtml = coverage.slice(0, 3).map((cv) => {
@@ -4561,110 +4613,14 @@ function renderSocial() {
       </details>`;
   }).join('') : '';
 
-  const renderProfileCard = (p) => {
-    const bm = p.behavior_metrics || {};
-    const bond = p.bond || {};
-    const tier = bond.tier || {};
-    const isOwner = !!p.is_owner;
-    const isV2 = !!(p.impression_summary || (bm && bm.analyzer_version >= 2));
-    const displayName = p.user_name || ('UID ' + p.user_id);
-    const catches = String(p.catchphrases || '').split(/[、,，]+/).map((s) => s.trim()).filter(Boolean);
-    const interests = String(p.interests || '').split(/[、,，]+/).map((s) => s.trim()).filter(Boolean);
-    const aliases = String(p.aliases || '').split(/[、,，]+/).map((s) => s.trim()).filter(Boolean);
-    const anchors = String(p.memory_anchors || '').split('\n').map((s) => s.trim()).filter(Boolean);
-    const quotes = String(p.sample_quotes || '').split('\n').map((s) => s.trim()).filter(Boolean);
-    const partners = Array.isArray(bm.top_partners) ? bm.top_partners : [];
-    const safeJson = JSON.stringify(p).replace(/'/g, '&#39;');
-
-    return `
-      <div class="prof-card ${isOwner ? 'is-owner' : ''}">
-        <div class="prof-top">
-          ${_memberAvatarHtml(p.user_id, displayName, { isOwner, clickable: true })}
-          <div class="prof-ident">
-            <div class="prof-name-row">
-              <span class="prof-name">${esc(displayName)}</span>
-              ${isOwner ? '<span class="prof-owner-badge">👑 唯一主人 / 开发者</span>' : ''}
-              ${isV2 ? '<span class="pill ok" style="font-size:10.5px">深度侧写 v2</span>' : '<span class="pill" style="font-size:10.5px">待重塑</span>'}
-              ${bond.affinity > 0 ? `<span class="pill info" style="font-size:10.5px">Lv.${tier.level || 1} ${esc(tier.title || '')} · ${bond.affinity}</span>` : ''}
-            </div>
-            <div class="prof-meta-row">
-              <span>${esc(chatNameMap[String(p.chat_id)] || p.chat_id)}</span>
-              ${p.username ? `<span>@${esc(p.username)}</span>` : ''}
-              <span>累计 <strong>${p.msg_count || bm.raw_total_msgs || 0}</strong> 条</span>
-              ${bm.length_style ? `<span>${esc(bm.length_style)}</span>` : ''}
-              ${bm.peak_period ? `<span>${esc(bm.peak_period)}</span>` : ''}
-            </div>
-            ${aliases.length ? `<div class="prof-chip-row" style="margin-top:6px"><span style="font-size:11px;color:var(--text-dim)">花名</span>${aliases.map((a) => `<span class="prof-chip">${esc(a)}</span>`).join('')}</div>` : ''}
-          </div>
-        </div>
-
-        ${p.impression_summary ? `<div class="prof-headline">「${esc(p.impression_summary)}」</div>` : ''}
-
-        <div class="prof-traits">
-          <div class="prof-trait-box">
-            <div class="prof-trait-lbl">性格底色</div>
-            <div class="prof-trait-val">${esc(p.personality || '待深度分析')}</div>
-          </div>
-          <div class="prof-trait-box">
-            <div class="prof-trait-lbl">说话节奏与习惯</div>
-            <div class="prof-trait-val">${esc(p.speaking_style || '待深度分析')}</div>
-          </div>
-        </div>
-
-        ${(p.expertise || p.social_bonds) ? `
-          <div class="prof-traits">
-            ${p.expertise ? `<div class="prof-trait-box"><div class="prof-trait-lbl">擅长领域 / 群内担当</div><div class="prof-trait-val">${esc(p.expertise)}</div></div>` : ''}
-            ${p.social_bonds ? `<div class="prof-trait-box"><div class="prof-trait-lbl">熟人互动网</div><div class="prof-trait-val">${esc(p.social_bonds)}</div></div>` : ''}
-          </div>
-        ` : ''}
-
-        ${(catches.length || interests.length) ? `
-          <div style="display:flex;flex-direction:column;gap:6px">
-            ${catches.length ? `<div class="prof-chip-row"><span style="font-size:11.5px;color:var(--text-dim);margin-right:2px">真口头禅</span>${catches.map((c) => `<span class="prof-chip catch">${esc(c)}</span>`).join('')}</div>` : ''}
-            ${interests.length ? `<div class="prof-chip-row"><span style="font-size:11.5px;color:var(--text-dim);margin-right:2px">长期关注</span>${interests.map((t) => `<span class="prof-chip">${esc(t)}</span>`).join('')}</div>` : ''}
-          </div>
-        ` : ''}
-
-        <details class="prof-details">
-          <summary>
-            <span>深度记忆锚点、行为指纹与原话采样${anchors.length ? `（${anchors.length} 条记忆）` : ''}</span>
-            <span style="font-size:11px;color:var(--text-dim)">展开 / 收起 ▾</span>
-          </summary>
-          <div class="prof-details-body">
-            ${p.relation_notes ? `<div><strong style="color:var(--text)">相处默契：</strong>${esc(p.relation_notes)}</div>` : ''}
-            ${anchors.length ? `<div><strong style="color:var(--text)">长期记忆锚点：</strong><ul class="prof-anchor-list">${anchors.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>` : ''}
-            ${(bm.avg_chars || partners.length) ? `
-              <div class="prof-metrics-pills">
-                ${bm.active_days ? `<span class="pill">活跃 ${bm.active_days} 天</span>` : ''}
-                ${bm.avg_chars ? `<span class="pill">均长 ${bm.avg_chars} 字</span>` : ''}
-                ${bm.reply_ratio !== undefined ? `<span class="pill">接话率 ${Math.round((bm.reply_ratio || 0) * 100)}%</span>` : ''}
-                ${bm.question_ratio !== undefined ? `<span class="pill">提问率 ${Math.round((bm.question_ratio || 0) * 100)}%</span>` : ''}
-                ${partners.length ? `<span class="pill">常互动：${esc(partners.map((x) => `${x.name}(${x.count})`).join('、'))}</span>` : ''}
-              </div>
-            ` : ''}
-            ${quotes.length ? `<div style="padding:8px 10px;border-radius:8px;background:var(--bg-input);border:1px solid var(--border);color:var(--text-muted);line-height:1.6">${quotes.map((q) => `<div>「${esc(q)}」</div>`).join('')}</div>` : ''}
-            ${p.correction_notes ? `<div style="color:var(--warn)"><strong>已锁定澄清：</strong>${esc(p.correction_notes)}</div>` : ''}
-            ${p.denied_aliases ? `<div style="color:var(--danger)"><strong>已禁用错花名：</strong>${esc(p.denied_aliases)}</div>` : ''}
-          </div>
-        </details>
-
-        <div class="prof-foot">
-          <span>UID <code>${p.user_id}</code> · 更新于 ${fmtTime(p.updated_at)}</span>
-          <div class="row" style="gap:6px">
-            <button class="btn btn-sm" type="button" onclick="reanalyzeSingleProfile(${p.chat_id}, ${p.user_id}, this)">✨ 深度重析</button>
-            <button class="btn btn-sm" type="button" onclick='openSocialProfileModal(${safeJson})'>${ICONS.edit}<span>编辑</span></button>
-            <button class="btn btn-sm btn-danger" type="button" onclick="deleteSocialProfile(${p.chat_id}, ${p.user_id})">${ICONS.trash}</button>
-          </div>
-        </div>
-      </div>`;
-  };
+  const renderProfileCard = (p) => _renderSingleProfileCardHtml(p, chatNameMap);
 
   root.innerHTML = `
     <div class="soc-kpi-strip">
       <div class="soc-kpi">
         <div class="soc-kpi-label"><span>人物印象档案</span><span>${ownerCount ? '👑 已认主' : '待重塑'}</span></div>
         <div class="soc-kpi-val">${totals.profiles_total ?? profiles.length}</div>
-        <div class="soc-kpi-sub">深度侧写 v2：<strong>${deepCount}</strong> 人 · 主人置顶高亮</div>
+        <div class="soc-kpi-sub">深度侧写 v2：<strong id="soc-kpi-deep">${deepCount}</strong> 人 · 主人置顶高亮</div>
       </div>
       <div class="soc-kpi">
         <div class="soc-kpi-label"><span>跨全历史群记忆</span><span>长期防冲刷</span></div>
@@ -4775,30 +4731,318 @@ function renderSocial() {
   `;
 }
 
+function _socialChatNameMap() {
+  const chats = ((state.socialData || {}).chats || []).filter((c) => Number(c.chat_id) < 0);
+  return Object.fromEntries(chats.map((c) => [String(c.chat_id), c.title || String(c.chat_id)]));
+}
+
+function _renderSingleProfileCardHtml(p, chatNameMap, { reanalyzing = false, justUpdated = false } = {}) {
+  const bm = p.behavior_metrics || {};
+  const bond = p.bond || {};
+  const tier = bond.tier || {};
+  const isOwner = !!p.is_owner;
+  const isV2 = !!(p.impression_summary || (bm && bm.analyzer_version >= 2));
+  const displayName = p.user_name || ('UID ' + p.user_id);
+  const catches = String(p.catchphrases || '').split(/[、,，]+/).map((s) => s.trim()).filter(Boolean);
+  const interests = String(p.interests || '').split(/[、,，]+/).map((s) => s.trim()).filter(Boolean);
+  const aliases = String(p.aliases || '').split(/[、,，]+/).map((s) => s.trim()).filter(Boolean);
+  const anchors = String(p.memory_anchors || '').split('\n').map((s) => s.trim()).filter(Boolean);
+  const quotes = String(p.sample_quotes || '').split('\n').map((s) => s.trim()).filter(Boolean);
+  const partners = Array.isArray(bm.top_partners) ? bm.top_partners : [];
+  const safeJson = JSON.stringify(p).replace(/'/g, '&#39;');
+  const pKey = `${p.chat_id}_${p.user_id}`;
+  const isBusy = reanalyzing || !!(window._reanalyzingProfileKeys && window._reanalyzingProfileKeys.has(pKey));
+
+  return `
+    <div class="prof-card ${isOwner ? 'is-owner' : ''} ${isBusy ? 'is-reanalyzing' : ''} ${justUpdated ? 'just-updated' : ''}" data-profile-key="${esc(pKey)}" data-updated-at="${Number(p.updated_at || 0)}">
+      ${isBusy ? `<div class="prof-reanalyzing-bar"><span class="prof-spinner"></span><span>正在跨早/中/近全历史深度侧写与去流水账…</span></div>` : ''}
+      <div class="prof-top">
+        ${_memberAvatarHtml(p.user_id, displayName, { isOwner, clickable: true })}
+        <div class="prof-ident">
+          <div class="prof-name-row">
+            <span class="prof-name">${esc(displayName)}</span>
+            ${isOwner ? '<span class="prof-owner-badge">👑 唯一主人 / 开发者</span>' : ''}
+            ${isV2 ? '<span class="pill ok" style="font-size:10.5px">深度侧写 v2</span>' : '<span class="pill" style="font-size:10.5px">待重塑</span>'}
+            ${bond.affinity > 0 ? `<span class="pill info" style="font-size:10.5px">Lv.${tier.level || 1} ${esc(tier.title || '')} · ${bond.affinity}</span>` : ''}
+          </div>
+          <div class="prof-meta-row">
+            <span>${esc((chatNameMap || {})[String(p.chat_id)] || p.chat_id)}</span>
+            ${p.username ? `<span>@${esc(p.username)}</span>` : ''}
+            <span>累计 <strong>${p.msg_count || bm.raw_total_msgs || 0}</strong> 条</span>
+            ${bm.length_style ? `<span>${esc(bm.length_style)}</span>` : ''}
+            ${bm.peak_period ? `<span>${esc(bm.peak_period)}</span>` : ''}
+          </div>
+          ${aliases.length ? `<div class="prof-chip-row" style="margin-top:6px"><span style="font-size:11px;color:var(--text-dim)">花名</span>${aliases.map((a) => `<span class="prof-chip">${esc(a)}</span>`).join('')}</div>` : ''}
+        </div>
+      </div>
+
+      ${p.impression_summary ? `<div class="prof-headline">「${esc(p.impression_summary)}」</div>` : ''}
+
+      <div class="prof-traits">
+        <div class="prof-trait-box">
+          <div class="prof-trait-lbl">性格底色</div>
+          <div class="prof-trait-val">${esc(p.personality || '待深度分析')}</div>
+        </div>
+        <div class="prof-trait-box">
+          <div class="prof-trait-lbl">说话节奏与习惯</div>
+          <div class="prof-trait-val">${esc(p.speaking_style || '待深度分析')}</div>
+        </div>
+      </div>
+
+      ${(p.expertise || p.social_bonds) ? `
+        <div class="prof-traits">
+          ${p.expertise ? `<div class="prof-trait-box"><div class="prof-trait-lbl">擅长领域 / 群内担当</div><div class="prof-trait-val">${esc(p.expertise)}</div></div>` : ''}
+          ${p.social_bonds ? `<div class="prof-trait-box"><div class="prof-trait-lbl">熟人互动网</div><div class="prof-trait-val">${esc(p.social_bonds)}</div></div>` : ''}
+        </div>
+      ` : ''}
+
+      ${(catches.length || interests.length) ? `
+        <div style="display:flex;flex-direction:column;gap:6px">
+          ${catches.length ? `<div class="prof-chip-row"><span style="font-size:11.5px;color:var(--text-dim);margin-right:2px">真口头禅</span>${catches.map((c) => `<span class="prof-chip catch">${esc(c)}</span>`).join('')}</div>` : ''}
+          ${interests.length ? `<div class="prof-chip-row"><span style="font-size:11.5px;color:var(--text-dim);margin-right:2px">长期关注</span>${interests.map((t) => `<span class="prof-chip">${esc(t)}</span>`).join('')}</div>` : ''}
+        </div>
+      ` : ''}
+
+      <details class="prof-details">
+        <summary>
+          <span>深度记忆锚点、行为指纹与原话采样${anchors.length ? `（${anchors.length} 条记忆）` : ''}</span>
+          <span style="font-size:11px;color:var(--text-dim)">展开 / 收起 ▾</span>
+        </summary>
+        <div class="prof-details-body">
+          ${p.relation_notes ? `<div><strong style="color:var(--text)">相处默契：</strong>${esc(p.relation_notes)}</div>` : ''}
+          ${anchors.length ? `<div><strong style="color:var(--text)">长期记忆锚点：</strong><ul class="prof-anchor-list">${anchors.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>` : ''}
+          ${(bm.avg_chars || partners.length) ? `
+            <div class="prof-metrics-pills">
+              ${bm.active_days ? `<span class="pill">活跃 ${bm.active_days} 天</span>` : ''}
+              ${bm.avg_chars ? `<span class="pill">均长 ${bm.avg_chars} 字</span>` : ''}
+              ${bm.reply_ratio !== undefined ? `<span class="pill">接话率 ${Math.round((bm.reply_ratio || 0) * 100)}%</span>` : ''}
+              ${bm.question_ratio !== undefined ? `<span class="pill">提问率 ${Math.round((bm.question_ratio || 0) * 100)}%</span>` : ''}
+              ${partners.length ? `<span class="pill">常互动：${esc(partners.map((x) => `${x.name}(${x.count})`).join('、'))}</span>` : ''}
+            </div>
+          ` : ''}
+          ${quotes.length ? `<div style="padding:8px 10px;border-radius:8px;background:var(--bg-input);border:1px solid var(--border);color:var(--text-muted);line-height:1.6">${quotes.map((q) => `<div>「${esc(q)}」</div>`).join('')}</div>` : ''}
+          ${p.correction_notes ? `<div style="color:var(--warn)"><strong>已锁定澄清：</strong>${esc(p.correction_notes)}</div>` : ''}
+          ${p.denied_aliases ? `<div style="color:var(--danger)"><strong>已禁用错花名：</strong>${esc(p.denied_aliases)}</div>` : ''}
+        </div>
+      </details>
+
+      <div class="prof-foot">
+        <span>UID <code>${p.user_id}</code> · 更新于 ${fmtTime(p.updated_at)}</span>
+        <div class="row" style="gap:6px">
+          <button class="btn btn-sm" type="button" ${isBusy ? 'disabled' : ''} onclick="reanalyzeSingleProfile(${p.chat_id}, ${p.user_id}, this)">${isBusy ? '<span class="prof-spinner" style="margin-right:4px"></span>重析中…' : '✨ 深度重析'}</button>
+          <button class="btn btn-sm" type="button" onclick='openSocialProfileModal(${safeJson})'>${ICONS.edit}<span>编辑</span></button>
+          <button class="btn btn-sm btn-danger" type="button" onclick="deleteSocialProfile(${p.chat_id}, ${p.user_id})">${ICONS.trash}</button>
+        </div>
+      </div>
+    </div>`;
+}
+
+function _renderSocialJobsStageHtml(jobList, chatNameMap) {
+  if (!jobList || !jobList.length) return '';
+  return jobList.map((jb) => {
+    const isDone = !jb.running && jb.phase === 'completed';
+    const tot = Math.max(1, Number(jb.total_targets || 0));
+    const cur = Number(jb.current_index || 0);
+    const comp = Number(jb.completed_count || 0);
+    const pct = isDone ? 100 : (jb.total_targets ? Math.max(6, Math.min(97, Math.round(((comp + (cur > comp ? 0.35 : 0)) / tot) * 100))) : 28);
+    const curUid = Number(jb.current_user_id || 0);
+    const curName = jb.current_user_name || '';
+    const title = (chatNameMap || {})[String(jb.chat_id)] || jb.chat_title || jb.chat_id;
+    const avHtml = (!isDone && curUid > 0) ? _memberAvatarHtml(curUid, curName || String(curUid), { isOwner: !!jb.current_is_owner, mini: true }) : '';
+    return `
+      <div class="rebuild-stage ${isDone ? 'is-done' : ''}" data-job-chat="${esc(jb.chat_id)}">
+        <div class="rebuild-stage-top">
+          <div class="rebuild-stage-user">
+            <span class="rebuild-orbit-dot"></span>
+            ${avHtml}
+            <div>
+              <div style="font-size:13.5px;font-weight:700;color:var(--text)">${isDone ? '✨' : '🧠'} ${esc(title)} · <span class="js-job-phase">${esc(isDone ? '全群深度画像重塑完成' : (jb.phase || '正在深度重塑…'))}</span></div>
+              <div class="js-job-detail" style="font-size:12px;color:var(--text-muted);margin-top:2px">${esc(jb.detail || '逐人跨全历史抽样分析中，卡片将自动逐张原地焕新')}</div>
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="pill ${isDone ? 'ok' : 'info'}" style="font-variant-numeric:tabular-nums;font-weight:700">${pct}%</span>
+          </div>
+        </div>
+        <div class="rebuild-track"><div class="rebuild-fill" style="width:${pct}%"></div></div>
+        <div class="rebuild-stage-foot">
+          <span>${jb.total_targets ? `进度：已焕新 ${comp} / ${tot} 位成员` : '后台异步运行中，可自由浏览页面'}</span>
+          <span>${isDone ? '全部卡片已原地无缝更新' : '每张卡片完成后自动原地高亮刷新，不跳屏'}</span>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function _patchSingleProfileCardInPlace(updatedProfile, { justUpdated = true } = {}) {
+  const profiles = (state.socialData && state.socialData.profiles) || [];
+  const pKey = `${updatedProfile.chat_id}_${updatedProfile.user_id}`;
+  const idx = profiles.findIndex((x) => `${x.chat_id}_${x.user_id}` === pKey);
+  let merged = Object.assign({}, updatedProfile);
+  if (idx >= 0) {
+    merged = Object.assign({}, profiles[idx], updatedProfile, {
+      bond: updatedProfile.bond || profiles[idx].bond || {},
+      is_owner: updatedProfile.is_owner !== undefined ? updatedProfile.is_owner : profiles[idx].is_owner,
+    });
+    profiles[idx] = merged;
+  } else {
+    profiles.unshift(merged);
+  }
+  const existingEl = document.querySelector(`.prof-card[data-profile-key="${pKey}"]`);
+  if (existingEl) {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = _renderSingleProfileCardHtml(merged, _socialChatNameMap(), { justUpdated }).trim();
+    const nextEl = tmp.firstElementChild;
+    if (nextEl) {
+      existingEl.replaceWith(nextEl);
+      if (justUpdated) {
+        setTimeout(() => { nextEl.classList.remove('just-updated'); }, 1900);
+      }
+    }
+  }
+  const deepEl = document.getElementById('soc-kpi-deep');
+  if (deepEl) {
+    const deepCount = profiles.filter((p) => p.impression_summary || (p.behavior_metrics && p.behavior_metrics.analyzer_version >= 2)).length;
+    deepEl.textContent = String(deepCount);
+  }
+}
+
+function _scheduleSocialJobsPoll() {
+  if (window._socialJobTimer) clearTimeout(window._socialJobTimer);
+  window._socialJobTimer = setTimeout(_pollSocialJobsSilent, 1600);
+}
+
+async function _pollSocialJobsSilent() {
+  window._socialJobTimer = null;
+  if (state.section !== 'social') return;
+  try {
+    const qsParts = [];
+    if (state.socialChatFilter && state.socialChatFilter !== 'all') qsParts.push(`chat_id=${encodeURIComponent(state.socialChatFilter)}`);
+    if (state.socialSort) qsParts.push(`sort=${encodeURIComponent(state.socialSort)}`);
+    const qStr = qsParts.length ? `?${qsParts.join('&')}` : '';
+    const fresh = await req('GET', `/api/social/overview${qStr}`);
+    const prevJobs = (state.socialData && state.socialData.jobs) || {};
+    const prevProfsMap = Object.fromEntries(((state.socialData && state.socialData.profiles) || []).map((p) => [`${p.chat_id}_${p.user_id}`, p]));
+    state.socialData = fresh;
+    const chatNameMap = _socialChatNameMap();
+    const freshJobs = fresh.jobs || {};
+    const running = Object.values(freshJobs).filter((jb) => jb && jb.running);
+
+    const activeRebuildKeys = new Set();
+    for (const jb of running) {
+      if (jb.job_kind === 'profile_rebuild' && Number(jb.current_user_id || 0) > 0) {
+        activeRebuildKeys.add(`${jb.chat_id}_${jb.current_user_id}`);
+      }
+    }
+    document.querySelectorAll('.prof-card.is-reanalyzing').forEach((el) => {
+      const k = el.getAttribute('data-profile-key') || '';
+      const manualBusy = window._reanalyzingProfileKeys && window._reanalyzingProfileKeys.has(k);
+      if (!manualBusy && !activeRebuildKeys.has(k)) {
+        el.classList.remove('is-reanalyzing');
+        const bar = el.querySelector('.prof-reanalyzing-bar');
+        if (bar) bar.remove();
+      }
+    });
+    for (const p of (fresh.profiles || [])) {
+      const k = `${p.chat_id}_${p.user_id}`;
+      const oldP = prevProfsMap[k];
+      const changed = !oldP || Number(p.updated_at || 0) > Number(oldP.updated_at || 0) + 0.1 || (p.impression_summary || '') !== (oldP.impression_summary || '');
+      if (changed) {
+        _patchSingleProfileCardInPlace(p, { justUpdated: true });
+      }
+    }
+    for (const k of activeRebuildKeys) {
+      const el = document.querySelector(`.prof-card[data-profile-key="${k}"]`);
+      if (el && !el.classList.contains('is-reanalyzing')) {
+        el.classList.add('is-reanalyzing');
+        if (!el.querySelector('.prof-reanalyzing-bar')) {
+          const bar = document.createElement('div');
+          bar.className = 'prof-reanalyzing-bar';
+          bar.innerHTML = '<span class="prof-spinner"></span><span>全群深度重塑队列中：正在分析此成员…</span>';
+          el.prepend(bar);
+        }
+      }
+    }
+
+    const stageEl = document.getElementById('soc-job-stage');
+    if (running.length) {
+      if (stageEl) stageEl.innerHTML = _renderSocialJobsStageHtml(running, chatNameMap);
+      _scheduleSocialJobsPoll();
+    } else {
+      const justFinished = Object.values(freshJobs).filter((jb) => jb && !jb.running && jb.phase === 'completed' && prevJobs[String(jb.chat_id)] && prevJobs[String(jb.chat_id)].running);
+      if (stageEl) {
+        stageEl.innerHTML = _renderSocialJobsStageHtml(justFinished, chatNameMap);
+        if (justFinished.length) {
+          toast(justFinished[0].detail || '全群深度印象重塑完成！');
+          setTimeout(() => {
+            const stNow = document.getElementById('soc-job-stage');
+            if (stNow && stNow.querySelector('.rebuild-stage.is-done')) stNow.innerHTML = '';
+          }, 4500);
+        }
+      }
+    }
+  } catch (_err) {
+    if (state.section === 'social') _scheduleSocialJobsPoll();
+  }
+}
+
 async function triggerSocialProfileRebuild(chatId, btn) {
   if (!chatId) { toast('请先选择一个群组', 'err'); return; }
   if (btn) btn.disabled = true;
   try {
     const res = await req('POST', '/api/social/profiles/rebuild', { chat_id: chatId, max_users: 20, async_mode: true });
-    if (res.async) {
-      toast('已启动全群深度印象重塑（优先重析主人，自动洗净流水账与假口头禅）！');
-      await loadSection('social', true);
+    if (res.async && res.job) {
+      if (!state.socialData.jobs) state.socialData.jobs = {};
+      state.socialData.jobs[String(chatId)] = res.job;
+      const stageEl = document.getElementById('soc-job-stage');
+      if (stageEl) {
+        stageEl.innerHTML = _renderSocialJobsStageHtml([res.job], _socialChatNameMap());
+      }
+      toast('已启动全群深度印象重塑，进度与卡片将原地动态焕新！');
+      _scheduleSocialJobsPoll();
       return;
     }
     toast('全群画像深度重塑完成');
-    await loadSection('social', true);
+    await _pollSocialJobsSilent();
   } catch (err) { toast(err.message, 'err'); }
   finally { if (btn) btn.disabled = false; }
 }
 
 async function reanalyzeSingleProfile(chatId, userId, btn) {
-  if (btn) { btn.disabled = true; btn.textContent = '重析中…'; }
+  const pKey = `${chatId}_${userId}`;
+  if (!window._reanalyzingProfileKeys) window._reanalyzingProfileKeys = new Set();
+  if (window._reanalyzingProfileKeys.has(pKey)) return;
+  window._reanalyzingProfileKeys.add(pKey);
+
+  const cardEl = document.querySelector(`.prof-card[data-profile-key="${pKey}"]`);
+  if (cardEl) {
+    cardEl.classList.add('is-reanalyzing');
+    if (!cardEl.querySelector('.prof-reanalyzing-bar')) {
+      const bar = document.createElement('div');
+      bar.className = 'prof-reanalyzing-bar';
+      bar.innerHTML = '<span class="prof-spinner"></span><span>正在跨早/中/近全历史深度侧写与去流水账…</span>';
+      cardEl.prepend(bar);
+    }
+  }
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<span class="prof-spinner" style="margin-right:4px"></span>重析中…';
+  }
   try {
-    await req('POST', `/api/social/profiles/${chatId}/${userId}/reanalyze`, {});
-    toast('已完成该成员的全历史深度印象重塑！');
-    await loadSection('social', true);
-  } catch (err) { toast(err.message, 'err'); }
-  finally { if (btn) { btn.disabled = false; btn.textContent = '✨ 深度重析'; } }
+    const res = await req('POST', `/api/social/profiles/${chatId}/${userId}/reanalyze`, {});
+    window._reanalyzingProfileKeys.delete(pKey);
+    const updated = Object.assign({}, res.profile || {}, { behavior_metrics: res.metrics || (res.profile && res.profile.behavior_metrics) || {} });
+    _patchSingleProfileCardInPlace(updated, { justUpdated: true });
+    toast(`已原地焕新「${updated.user_name || userId}」的深度印象！`);
+  } catch (err) {
+    window._reanalyzingProfileKeys.delete(pKey);
+    if (cardEl) {
+      cardEl.classList.remove('is-reanalyzing');
+      const bar = cardEl.querySelector('.prof-reanalyzing-bar');
+      if (bar) bar.remove();
+    }
+    if (btn) { btn.disabled = false; btn.textContent = '✨ 深度重析'; }
+    toast(err.message, 'err');
+  }
 }
 
 async function saveSocialSettings(e) {
@@ -5566,6 +5810,415 @@ async function deleteGrant(grantId, label) {
     renderPermissions();
     toast('已收回全部权限');
   } catch (err) { toast(err.message, 'err'); }
+}
+
+// ── Skill Brain Center (SKILL.md 安装、管理、学习调用与大脑蒸馏) ──
+const SKILL_MODE_META = {
+  always: { label: '🧠 常驻大脑', pill: 'ok', desc: '直接融合进柴柴底层大脑总纲，日常每轮对话潜移默化生效' },
+  auto: { label: '⚡ 智能唤醒', pill: 'info', desc: '聊到相关关键词或语境时毫秒级自动唤醒完整蒸馏手册' },
+  explicit: { label: '🎯 点名调用', pill: '', desc: '仅在群友发 /ccskill run 或明确点名时专项施展' },
+};
+const SKILL_CAT_LABEL = { mindset: '思维底色', workflow: '专业工作流', tool: '检索工具', fun: '互动玩法' };
+
+function renderSkillBrain() {
+  const root = document.getElementById('view-root');
+  if (!root) return;
+  const d = state.skillBrainData || { skills: [], brain: null, presets: [], learned_skills: [], groups: [] };
+  const skills = d.skills || [];
+  const brain = d.brain || null;
+  const presets = d.presets || [];
+  const learned = d.learned_skills || [];
+  const groups = (d.groups || []).filter((g) => Number(g.chat_id) < 0);
+  const grpMap = Object.fromEntries(groups.map((g) => [String(g.chat_id), g.title || String(g.chat_id)]));
+
+  const enabledCnt = skills.filter((s) => s.enabled).length;
+  const alwaysCnt = skills.filter((s) => s.enabled && s.activation_mode === 'always').length;
+  const autoCnt = skills.filter((s) => s.enabled && s.activation_mode === 'auto').length;
+  const totalUses = skills.reduce((acc, s) => acc + Number(s.use_count || 0), 0);
+  const grpOpts = '<option value="0">全局大脑（所有群生效）</option>' + groups.map((g) => `<option value="${g.chat_id}">仅限：${esc(g.title || g.chat_id)}</option>`).join('');
+
+  const brainCardHtml = `
+    <div class="soc-kpi-strip">
+      <div class="soc-kpi">
+        <div class="soc-kpi-label"><span>已安装 Skill 包</span><span>启用 ${enabledCnt} 个</span></div>
+        <div class="soc-kpi-val">${skills.length}</div>
+        <div class="soc-kpi-sub">常驻大脑 ${alwaysCnt} · 智能唤醒 ${autoCnt}</div>
+      </div>
+      <div class="soc-kpi">
+        <div class="soc-kpi-label"><span>大脑融合代次</span><span>${brain && brain.synthesis ? '已内化' : '待融合'}</span></div>
+        <div class="soc-kpi-val">v${brain ? (brain.distill_version || 1) : 0}</div>
+        <div class="soc-kpi-sub">${brain && brain.updated_at ? '同步于 ' + fmtTime(brain.updated_at) : '安装后自动融合蒸馏'}</div>
+      </div>
+      <div class="soc-kpi">
+        <div class="soc-kpi-label"><span>累计唤醒调用</span><span>自动 + 点名</span></div>
+        <div class="soc-kpi-val">${totalUses}</div>
+        <div class="soc-kpi-sub">含自动路由唤醒与手动试跑</div>
+      </div>
+      <div class="soc-kpi">
+        <div class="soc-kpi-label"><span>群聊口语小指令</span><span>/ccteach</span></div>
+        <div class="soc-kpi-val">${learned.length}</div>
+        <div class="soc-kpi-sub">一句话教出的群内快捷本事</div>
+      </div>
+    </div>
+
+    <div class="soc-soul-card">
+      <div class="card-head" style="margin-bottom:8px">
+        <div>
+          <h3 class="card-title">🧠 柴柴大脑已蒸馏内化的思维总纲</h3>
+          <div class="card-sub">将所有已启用的常驻 Skill 去重融合、消解冲突后自动注入柴柴主对话，高密度低开销</div>
+        </div>
+        <div class="row">
+          <button class="btn btn-sm" type="button" onclick="openInstallMarkdownSkillModal()">${ICONS.plus}<span>导入 SKILL.md</span></button>
+          <button class="btn btn-sm btn-primary" type="button" onclick="triggerDistillBrain(this)">${ICONS.spark}<span>全脑融合蒸馏</span></button>
+        </div>
+      </div>
+      <div class="soc-soul-box">
+        <div class="soc-soul-box-body" style="white-space:pre-wrap">${brain && brain.synthesis ? esc(brain.synthesis) : '<span style="color:var(--text-dim)">还没有常驻 Skill 融合进柴柴大脑。可以直接在下方粘贴 GitHub / SKILL.md 链接安装，或切到「精选 Skill 商店」一键安装内置精品技能！</span>'}</div>
+      </div>
+    </div>
+  `;
+
+  let tabBody = '';
+  if (state.skillBrainTab === 'installed') {
+    const q = (state.skillBrainSearch || '').trim().toLowerCase();
+    const filtered = !q ? skills : skills.filter((s) => `${s.name} ${s.slug} ${s.description} ${s.trigger_keywords} ${s.distilled_summary}`.toLowerCase().includes(q));
+    const cardsHtml = filtered.length ? `<div class="prof-grid">${filtered.map((s) => {
+      const mInfo = SKILL_MODE_META[s.activation_mode] || SKILL_MODE_META.auto;
+      const kws = String(s.trigger_keywords || '').split(/[,，、]+/).map((x) => x.trim()).filter(Boolean);
+      const safeJson = JSON.stringify(s).replace(/'/g, '&#39;');
+      return `
+        <div class="prof-card" style="${s.enabled ? '' : 'opacity:.62'}">
+          <div class="row-between" style="align-items:flex-start;gap:10px">
+            <div style="min-width:0">
+              <div class="prof-name-row">
+                <span class="prof-name">${esc(s.name)}</span>
+                <code style="font-size:11px">${esc(s.slug)}</code>
+                <span class="pill ${mInfo.pill}" style="font-size:10.5px">${mInfo.label}</span>
+                <span class="pill" style="font-size:10.5px">${esc(SKILL_CAT_LABEL[s.category] || s.category)}</span>
+                ${s.needs_web ? '<span class="pill warn" style="font-size:10.5px">🌐 联动联网</span>' : ''}
+              </div>
+              <div class="prof-meta-row">
+                <span>${Number(s.scope_chat_id || 0) === 0 ? '全局大脑' : '仅限：' + esc(grpMap[String(s.scope_chat_id)] || s.scope_chat_id)}</span>
+                <span>来源：${esc(s.source_type || 'markdown')}</span>
+                <span>蒸馏 v${s.distilled_version || 1}</span>
+                <span>已调用 <strong>${s.use_count || 0}</strong> 次</span>
+              </div>
+            </div>
+            <label class="switch" title="启用/停用该 Skill">
+              <input type="checkbox" ${s.enabled ? 'checked' : ''} onchange="toggleInstalledSkill(${s.id}, this.checked)">
+              <span class="slider"></span>
+            </label>
+          </div>
+
+          <div class="prof-headline">${esc(s.distilled_summary || s.description || '已学习')}</div>
+
+          ${kws.length ? `<div class="prof-chip-row"><span style="font-size:11px;color:var(--text-dim)">唤醒词</span>${kws.slice(0, 10).map((k) => `<span class="prof-chip catch">${esc(k)}</span>`).join('')}</div>` : ''}
+
+          <details class="prof-details">
+            <summary>
+              <span>查看蒸馏实操手册、避坑红线与来源</span>
+              <span style="font-size:11px;color:var(--text-dim)">展开 / 收起 ▾</span>
+            </summary>
+            <div class="prof-details-body">
+              ${s.use_when ? `<div><strong style="color:var(--text)">适用场景：</strong>${esc(s.use_when)}</div>` : ''}
+              <div><strong style="color:var(--text)">蒸馏实操手册：</strong><div style="white-space:pre-wrap;margin-top:4px;padding:8px 10px;border-radius:8px;background:var(--bg-input);border:1px solid var(--border)">${esc(s.distilled_playbook || '暂无')}</div></div>
+              ${s.anti_patterns ? `<div style="color:var(--warn)"><strong>避坑红线：</strong>${esc(s.anti_patterns)}</div>` : ''}
+              ${s.source_url ? `<div><strong style="color:var(--text)">来源链接：</strong><a href="${esc(s.source_url)}" target="_blank" rel="noopener">${esc(s.source_url)}</a></div>` : ''}
+            </div>
+          </details>
+
+          <div class="prof-foot">
+            <span>权重 ${s.priority || 60} · 更新于 ${fmtTime(s.updated_at)}</span>
+            <div class="row" style="gap:6px">
+              <button class="btn btn-sm" type="button" onclick='openRunSkillModal(${safeJson})'>⚡ 试跑</button>
+              <button class="btn btn-sm" type="button" onclick="redistillInstalledSkill(${s.id}, ${s.source_url ? 'true' : 'false'}, this)">🧪 ${s.source_url ? '同步重蒸馏' : '重蒸馏'}</button>
+              <button class="btn btn-sm" type="button" onclick='openEditInstalledSkillModal(${safeJson})'>${ICONS.edit}<span>编辑</span></button>
+              <button class="btn btn-sm btn-danger" type="button" onclick="deleteInstalledSkill(${s.id}, '${esc(s.name)}')">${ICONS.trash}</button>
+            </div>
+          </div>
+        </div>`;
+    }).join('')}</div>` : `<div class="card"><div class="empty">还没有安装任何 Skill 技能包。可以在上方直接贴一个 GitHub 仓库 / SKILL.md 链接，或点「精选 Skill 商店」一键装配！</div></div>`;
+
+    tabBody = `
+      <div class="card" style="margin-bottom:14px">
+        <div class="card-head" style="margin-bottom:10px">
+          <div>
+            <h3 class="card-title">从 GitHub / SKILL.md / 公网链接一键安装学习</h3>
+            <div class="card-sub">自动识别 GitHub 仓库/目录/blob 与标准 SKILL.md Frontmatter，SSRF 安全拉取并蒸馏成高密度脑内手册；也可在群里直接说「柴柴 安装这个 skill 链接」</div>
+          </div>
+        </div>
+        <div class="row" style="gap:8px;flex-wrap:wrap">
+          <input id="sb-install-url" class="input" style="flex:1;min-width:260px" placeholder="粘贴 GitHub 仓库、SKILL.md 或技术文档链接（如 https://github.com/owner/repo）">
+          <select id="sb-install-mode" class="select" style="width:auto;min-width:130px">
+            <option value="">模式：自动判断</option>
+            <option value="always">🧠 常驻大脑</option>
+            <option value="auto">⚡ 智能唤醒</option>
+            <option value="explicit">🎯 点名调用</option>
+          </select>
+          <select id="sb-install-scope" class="select" style="width:auto;min-width:160px">${grpOpts}</select>
+          <button class="btn btn-primary" type="button" onclick="installSkillFromUrl(this)">${ICONS.download}<span>拉取并蒸馏入脑</span></button>
+        </div>
+      </div>
+      <div class="row-between" style="margin-bottom:10px">
+        <input class="input" style="max-width:280px" placeholder="搜索已装 Skill 名称 / 关键词…" value="${esc(state.skillBrainSearch)}" oninput="state.skillBrainSearch=this.value;renderSkillBrain()">
+        <span style="font-size:12px;color:var(--text-dim)">共 ${filtered.length} 个 Skill · 群内可用 <code>/ccskill</code> 管理调用</span>
+      </div>
+      ${cardsHtml}
+    `;
+  } else if (state.skillBrainTab === 'presets') {
+    const installedSet = new Set(skills.map((s) => String(s.slug || '').toLowerCase()));
+    tabBody = `
+      <div class="prof-grid">
+        ${presets.map((p) => {
+          const has = installedSet.has(String(p.slug || '').toLowerCase());
+          const mInfo = SKILL_MODE_META[p.activation_mode] || SKILL_MODE_META.auto;
+          return `
+            <div class="prof-card">
+              <div class="row-between" style="align-items:flex-start">
+                <div>
+                  <div class="prof-name-row">
+                    <span class="prof-name">${esc(p.name)}</span>
+                    <code style="font-size:11px">${esc(p.slug)}</code>
+                    <span class="pill ${mInfo.pill}" style="font-size:10.5px">${mInfo.label}</span>
+                    ${p.needs_web ? '<span class="pill warn" style="font-size:10.5px">🌐 联动联网</span>' : ''}
+                  </div>
+                  <div class="prof-meta-row"><span>${esc(SKILL_CAT_LABEL[p.category] || p.category)}</span><span>推荐权重 ${p.priority}</span></div>
+                </div>
+                <button class="btn btn-sm ${has ? '' : 'btn-primary'}" type="button" onclick="installPresetSkill('${esc(p.slug)}', this)">${has ? '已入脑 · 重装' : '+ 一键安装蒸馏'}</button>
+              </div>
+              <div class="prof-headline">${esc(p.description)}</div>
+              <div style="font-size:12px;color:var(--text-muted)"><strong>适用场景：</strong>${esc(p.use_when)}</div>
+              <div class="prof-chip-row">${String(p.trigger_keywords || '').split(/[,，、]+/).filter(Boolean).map((k) => `<span class="prof-chip">${esc(k.trim())}</span>`).join('')}</div>
+            </div>`;
+        }).join('')}
+      </div>`;
+  } else {
+    const rows = learned.map((sk) => `
+      <tr>
+        <td><strong>${esc(sk.trigger)}</strong>${sk.aliases ? `<div style="font-size:11px;color:var(--text-dim)">口语：${esc(sk.aliases)}</div>` : ''}</td>
+        <td><span class="pill">${esc(sk.exec_mode)}</span></td>
+        <td style="font-size:12px;max-width:360px">${esc(sk.description || (sk.prompt_template || '').slice(0, 80))}</td>
+        <td style="font-size:12px;color:var(--text-muted)">${Number(sk.chat_id || 0) === 0 ? '全局' : esc(grpMap[String(sk.chat_id)] || sk.chat_id)} · ${sk.use_count || 0}次</td>
+        <td style="white-space:nowrap">
+          <button class="btn btn-sm" type="button" onclick="openSkillModal(${sk.id})">编辑</button>
+          <button class="btn btn-sm btn-danger" type="button" onclick="deleteSkill(${sk.id})">${ICONS.trash}</button>
+        </td>
+      </tr>`).join('') || '<tr><td colspan="5" class="empty">还没有口语自定义指令，直接在群里喊「柴柴 学个本事 …」或点右上角新建</td></tr>';
+    tabBody = `
+      <div class="card">
+        <div class="card-head">
+          <div><h3 class="card-title">群聊口语自定义指令（/ccteach）</h3><div class="card-sub">群友在群里一句话教会柴柴的小玩法与快捷口令</div></div>
+          <button class="btn btn-sm btn-primary" type="button" onclick="openSkillModal(0)">${ICONS.plus}<span>新建口语指令</span></button>
+        </div>
+        <div class="table-wrap"><table><thead><tr><th>技能名 / 口语触发</th><th>模式</th><th>规则描述</th><th>范围 / 次数</th><th>操作</th></tr></thead><tbody>${rows}</tbody></table></div>
+      </div>`;
+  }
+
+  root.innerHTML = `
+    ${brainCardHtml}
+    <div class="tabs">
+      <button class="tab ${state.skillBrainTab === 'installed' ? 'active' : ''}" type="button" onclick="state.skillBrainTab='installed';renderSkillBrain()">已装 Skill 包 (${skills.length})</button>
+      <button class="tab ${state.skillBrainTab === 'presets' ? 'active' : ''}" type="button" onclick="state.skillBrainTab='presets';renderSkillBrain()">精选 Skill 商店 (${presets.length})</button>
+      <button class="tab ${state.skillBrainTab === 'learned' ? 'active' : ''}" type="button" onclick="state.skillBrainTab='learned';renderSkillBrain()">群聊口语指令 (${learned.length})</button>
+    </div>
+    ${tabBody}
+  `;
+}
+
+async function installSkillFromUrl(btn) {
+  const url = (document.getElementById('sb-install-url')?.value || '').trim();
+  const mode = (document.getElementById('sb-install-mode')?.value || '').trim();
+  const scope = Number(document.getElementById('sb-install-scope')?.value || 0);
+  if (!url) return toast('请先粘贴 GitHub / SKILL.md / 公网链接', 'err');
+  if (btn) { btn.disabled = true; btn.textContent = '拉取并蒸馏学习中…'; }
+  try {
+    const res = await req('POST', '/api/skill-brain/install/url', { url, activation_mode: mode, scope_chat_id: scope });
+    state.skillBrainData.skills = res.skills || [];
+    state.skillBrainData.brain = res.brain || state.skillBrainData.brain;
+    toast(`已学习并蒸馏「${res.skill?.name || '新技能'}」到柴柴大脑！`);
+    renderSkillBrain();
+  } catch (err) {
+    toast(err.message, 'err');
+    if (btn) { btn.disabled = false; btn.textContent = '拉取并蒸馏入脑'; }
+  }
+}
+
+async function installPresetSkill(slug, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '安装蒸馏中…'; }
+  try {
+    const res = await req('POST', '/api/skill-brain/install/preset', { slug, scope_chat_id: 0 });
+    state.skillBrainData.skills = res.skills || [];
+    state.skillBrainData.brain = res.brain || state.skillBrainData.brain;
+    toast(`精选 Skill「${res.skill?.name || slug}」已蒸馏入脑！`);
+    renderSkillBrain();
+  } catch (err) {
+    toast(err.message, 'err');
+    if (btn) { btn.disabled = false; btn.textContent = '+ 一键安装蒸馏'; }
+  }
+}
+
+function openInstallMarkdownSkillModal() {
+  const groups = (state.skillBrainData?.groups || state.groups || []).filter((g) => Number(g.chat_id) < 0);
+  const grpOpts = '<option value="0">全局大脑（所有群生效）</option>' + groups.map((g) => `<option value="${g.chat_id}">仅限：${esc(g.title || g.chat_id)}</option>`).join('');
+  openModal('导入 SKILL.md / Markdown 并蒸馏到大脑', `
+    <form id="sb-md-form" class="form-stack">
+      <div class="grid-3">
+        <div class="field"><label>技能名（可留空自动提炼）</label><input class="input" name="name" placeholder="如 架构评审官"></div>
+        <div class="field"><label>激活模式</label><select class="select" name="activation_mode">
+          <option value="">自动判断</option>
+          <option value="always">🧠 常驻大脑</option>
+          <option value="auto">⚡ 智能唤醒</option>
+          <option value="explicit">🎯 点名调用</option>
+        </select></div>
+        <div class="field"><label>适用范围</label><select class="select" name="scope_chat_id">${grpOpts}</select></div>
+      </div>
+      <div class="field"><label>粘贴标准 SKILL.md（支持 YAML Frontmatter）或任意方法论 Markdown 原文</label>
+        <textarea class="textarea" name="raw_content" rows="12" placeholder="---\nname: 我的技能\ndescription: 一句话说明\n---\n# 执行步骤\n1. ..."></textarea>
+      </div>
+    </form>
+  `, async () => {
+    const f = document.getElementById('sb-md-form');
+    const raw = (f.raw_content.value || '').trim();
+    if (raw.length < 10) throw new Error('请输入至少 10 字的有效内容');
+    const res = await req('POST', '/api/skill-brain/install/markdown', {
+      name: f.name.value.trim(),
+      activation_mode: f.activation_mode.value,
+      scope_chat_id: Number(f.scope_chat_id.value || 0),
+      raw_content: raw,
+    });
+    state.skillBrainData.skills = res.skills || [];
+    state.skillBrainData.brain = res.brain || state.skillBrainData.brain;
+    toast(`已蒸馏「${res.skill?.name || 'Skill'}」进柴柴大脑！`);
+    renderSkillBrain();
+  });
+}
+
+function openEditInstalledSkillModal(s) {
+  const groups = (state.skillBrainData?.groups || state.groups || []).filter((g) => Number(g.chat_id) < 0);
+  const grpOpts = '<option value="0" ' + (Number(s.scope_chat_id || 0) === 0 ? 'selected' : '') + '>全局大脑（所有群生效）</option>' +
+    groups.map((g) => `<option value="${g.chat_id}" ${Number(s.scope_chat_id) === Number(g.chat_id) ? 'selected' : ''}>仅限：${esc(g.title || g.chat_id)}</option>`).join('');
+  openModal(`编辑 Skill · ${s.name}`, `
+    <form id="sb-edit-form" class="form-stack">
+      <div class="grid-3">
+        <div class="field"><label>技能名称</label><input class="input" name="name" value="${esc(s.name || '')}"></div>
+        <div class="field"><label>激活模式</label><select class="select" name="activation_mode">
+          <option value="always" ${s.activation_mode === 'always' ? 'selected' : ''}>🧠 常驻大脑</option>
+          <option value="auto" ${s.activation_mode === 'auto' ? 'selected' : ''}>⚡ 智能唤醒</option>
+          <option value="explicit" ${s.activation_mode === 'explicit' ? 'selected' : ''}>🎯 点名调用</option>
+        </select></div>
+        <div class="field"><label>适用范围</label><select class="select" name="scope_chat_id">${grpOpts}</select></div>
+      </div>
+      <div class="grid-2">
+        <div class="field"><label>唤醒触发关键词（逗号分隔）</label><input class="input" name="trigger_keywords" value="${esc(s.trigger_keywords || '')}"></div>
+        <div class="field"><label>权重 (1–100)</label><input class="input" type="number" min="1" max="100" name="priority" value="${s.priority || 60}"></div>
+      </div>
+      <div class="field"><label>一句话精华心法</label><input class="input" name="distilled_summary" value="${esc(s.distilled_summary || '')}"></div>
+      <div class="field"><label>蒸馏实操手册</label><textarea class="textarea" name="distilled_playbook" rows="6">${esc(s.distilled_playbook || '')}</textarea></div>
+      <div class="field"><label>避坑红线</label><textarea class="textarea" name="anti_patterns" rows="2">${esc(s.anti_patterns || '')}</textarea></div>
+      <label style="display:flex;align-items:center;gap:6px;font-size:13px"><input type="checkbox" name="needs_web" ${s.needs_web ? 'checked' : ''}> 调用前自动联动联网核查</label>
+    </form>
+  `, async () => {
+    const f = document.getElementById('sb-edit-form');
+    const res = await req('PUT', `/api/skill-brain/skills/${s.id}`, {
+      name: f.name.value.trim(),
+      activation_mode: f.activation_mode.value,
+      scope_chat_id: Number(f.scope_chat_id.value || 0),
+      trigger_keywords: f.trigger_keywords.value.trim(),
+      priority: Number(f.priority.value || 60),
+      distilled_summary: f.distilled_summary.value.trim(),
+      distilled_playbook: f.distilled_playbook.value.trim(),
+      anti_patterns: f.anti_patterns.value.trim(),
+      needs_web: f.needs_web.checked,
+    });
+    state.skillBrainData.skills = res.skills || [];
+    state.skillBrainData.brain = res.brain || state.skillBrainData.brain;
+    toast('Skill 已更新并重新融合大脑');
+    renderSkillBrain();
+  });
+}
+
+function openRunSkillModal(s) {
+  openModal(`⚡ 在线试跑 Skill · ${s.name}`, `
+    <div class="form-stack">
+      <div style="font-size:12.5px;color:var(--text-muted)">心法：${esc(s.distilled_summary || s.description || '')}</div>
+      <div class="field"><label>输入测试问题或待处理文本</label>
+        <textarea id="sb-run-input" class="textarea" rows="4" placeholder="输入一句模拟群友消息或问题，验证柴柴施展该 Skill 的真实效果…"></textarea>
+      </div>
+      <div class="row" style="justify-content:flex-end">
+        <button class="btn btn-primary btn-sm" type="button" onclick="execRunSkill(${s.id}, this)">⚡ 立即调用试跑</button>
+      </div>
+      <div id="sb-run-out" style="display:none;padding:12px;border-radius:10px;background:var(--bg-input);border:1px solid var(--border);white-space:pre-wrap;font-size:13px;line-height:1.6"></div>
+    </div>
+  `);
+}
+
+async function execRunSkill(id, btn) {
+  const inp = (document.getElementById('sb-run-input')?.value || '').trim();
+  if (!inp) return toast('请先输入测试内容', 'err');
+  const out = document.getElementById('sb-run-out');
+  if (btn) { btn.disabled = true; btn.textContent = '柴柴思考施展中…'; }
+  try {
+    const res = await req('POST', `/api/skill-brain/skills/${id}/run`, { input: inp });
+    if (res.skills) state.skillBrainData.skills = res.skills;
+    if (out) {
+      out.style.display = 'block';
+      out.textContent = (res.used_web ? '🌐 [已联动联网核查]\n\n' : '') + (res.reply || '');
+    }
+    renderSkillBrain();
+  } catch (err) {
+    toast(err.message, 'err');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '⚡ 立即调用试跑'; }
+  }
+}
+
+async function toggleInstalledSkill(id, enabled) {
+  try {
+    const res = await req('PUT', `/api/skill-brain/skills/${id}`, { enabled: !!enabled });
+    state.skillBrainData.skills = res.skills || [];
+    state.skillBrainData.brain = res.brain || state.skillBrainData.brain;
+    toast(enabled ? '已启用并同步大脑' : '已停用并刷新大脑');
+    renderSkillBrain();
+  } catch (err) { toast(err.message, 'err'); }
+}
+
+async function redistillInstalledSkill(id, syncUrl, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '蒸馏中…'; }
+  try {
+    const res = await req('POST', `/api/skill-brain/skills/${id}/distill`, { sync_url: !!syncUrl });
+    state.skillBrainData.skills = res.skills || [];
+    state.skillBrainData.brain = res.brain || state.skillBrainData.brain;
+    toast(`已完成重蒸馏（v${res.skill?.distilled_version || 1}）并融合到大脑！`);
+    renderSkillBrain();
+  } catch (err) {
+    toast(err.message, 'err');
+    if (btn) { btn.disabled = false; btn.textContent = syncUrl ? '🧪 同步重蒸馏' : '🧪 重蒸馏'; }
+  }
+}
+
+async function deleteInstalledSkill(id, name) {
+  if (!confirm(`确定卸载 Skill「${name}」并从柴柴大脑中移除吗？`)) return;
+  try {
+    const res = await req('DELETE', `/api/skill-brain/skills/${id}`);
+    state.skillBrainData.skills = res.skills || [];
+    state.skillBrainData.brain = res.brain || state.skillBrainData.brain;
+    toast(`已卸载「${name}」并刷新大脑`);
+    renderSkillBrain();
+  } catch (err) { toast(err.message, 'err'); }
+}
+
+async function triggerDistillBrain(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '全脑融合蒸馏中…'; }
+  try {
+    const res = await req('POST', '/api/skill-brain/distill-brain', { scope_chat_id: 0 });
+    state.skillBrainData.brain = res.brain;
+    toast(`全脑融合蒸馏完成（v${res.brain?.distill_version || 1}）！`);
+    renderSkillBrain();
+  } catch (err) {
+    toast(err.message, 'err');
+  } finally {
+    if (btn) { btn.disabled = false; btn.innerHTML = `${ICONS.spark}<span>全脑融合蒸馏</span>`; }
+  }
 }
 
 initAuth();

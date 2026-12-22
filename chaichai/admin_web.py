@@ -918,6 +918,163 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
+        # ── Skill Brain (SKILL.md 安装、管理、学习调用与全脑融合蒸馏) ──
+        if method == "GET" and path == "/api/skill-brain/overview":
+            skills = bot.storage.list_installed_skills(chat_id=None, enabled_only=False, include_raw=False)
+            brain = bot.storage.get_skill_brain_state(0)
+            presets = bot.skill_brain.list_presets()
+            installed_slugs = {str(s.get("slug") or "").lower() for s in skills}
+            for p in presets:
+                p["installed"] = p["slug"].lower() in installed_slugs
+            learned = bot.storage.list_learned_commands(chat_id=None, enabled_only=False)
+            groups = bot.storage.list_chat_settings()
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "skills": skills,
+                    "brain": brain,
+                    "presets": presets,
+                    "learned_skills": learned,
+                    "groups": groups,
+                },
+            )
+            return
+
+        if method == "POST" and path == "/api/skill-brain/install/url":
+            body = self._read_json_body()
+            url = str(body.get("url") or "").strip()
+            if not url:
+                raise ValueError("请输入 GitHub 仓库、SKILL.md 或公网文档链接")
+            res = bot.skill_brain.install_from_url(
+                url,
+                name=str(body.get("name") or "").strip(),
+                activation_mode=str(body.get("activation_mode") or "").strip(),
+                scope_chat_id=int(body.get("scope_chat_id") or 0),
+                creator_name="管理员",
+            )
+            res["skills"] = bot.storage.list_installed_skills(chat_id=None, enabled_only=False)
+            self._send_json(200, res)
+            return
+
+        if method == "POST" and path == "/api/skill-brain/install/markdown":
+            body = self._read_json_body()
+            raw_md = str(body.get("raw_content") or body.get("markdown") or "").strip()
+            if len(raw_md) < 10:
+                raise ValueError("请粘贴至少 10 字的有效 SKILL.md / Markdown 规则内容")
+            res = bot.skill_brain.install_from_markdown(
+                raw_md,
+                slug=str(body.get("slug") or "").strip(),
+                name=str(body.get("name") or "").strip(),
+                activation_mode=str(body.get("activation_mode") or "").strip(),
+                scope_chat_id=int(body.get("scope_chat_id") or 0),
+                priority=int(body.get("priority") or 60),
+                source_type="markdown",
+                creator_name="管理员",
+            )
+            res["skills"] = bot.storage.list_installed_skills(chat_id=None, enabled_only=False)
+            self._send_json(200, res)
+            return
+
+        if method == "POST" and path == "/api/skill-brain/install/preset":
+            body = self._read_json_body()
+            slug = str(body.get("slug") or "").strip()
+            res = bot.skill_brain.install_preset(
+                slug,
+                scope_chat_id=int(body.get("scope_chat_id") or 0),
+                creator_name="管理员",
+            )
+            res["skills"] = bot.storage.list_installed_skills(chat_id=None, enabled_only=False)
+            self._send_json(200, res)
+            return
+
+        if method == "POST" and path == "/api/skill-brain/distill-brain":
+            body = self._read_json_body()
+            cid = int(body.get("scope_chat_id") or 0)
+            brain = bot.skill_brain.distill_brain(scope_chat_id=cid)
+            self._send_json(200, {"ok": True, "brain": brain})
+            return
+
+        m_sb_act = re.fullmatch(r"/api/skill-brain/skills/(\d+)/(distill|run)", path)
+        if m_sb_act and method == "POST":
+            sid = int(m_sb_act.group(1))
+            act = m_sb_act.group(2)
+            body = self._read_json_body()
+            if act == "distill":
+                res = bot.skill_brain.redistill_skill(sid, sync_url=bool(body.get("sync_url", False)))
+                res["skills"] = bot.storage.list_installed_skills(chat_id=None, enabled_only=False)
+                self._send_json(200, res)
+                return
+            sk = bot.storage.get_installed_skill(sid)
+            if not sk:
+                raise ValueError("未找到该 Skill")
+            user_input = str(body.get("input") or body.get("query") or "").strip()
+            if not user_input:
+                raise ValueError("请输入试跑测试内容")
+            persona = bot.runtime.get_persona()
+            res = bot.skill_brain.invoke_skill(
+                sk,
+                user_input,
+                persona_prompt=str((persona or {}).get("tone_prompt") or ""),
+                speaker_name="管理员试跑",
+            )
+            res["skills"] = bot.storage.list_installed_skills(chat_id=None, enabled_only=False)
+            self._send_json(200, res)
+            return
+
+        m_sb = re.fullmatch(r"/api/skill-brain/skills/(\d+)", path)
+        if m_sb:
+            sid = int(m_sb.group(1))
+            if method == "GET":
+                sk = bot.storage.get_installed_skill(sid)
+                if not sk:
+                    self._send_json(404, {"ok": False, "error": "Skill 不存在"})
+                    return
+                self._send_json(200, {"ok": True, "skill": sk})
+                return
+            if method == "PUT":
+                cur = bot.storage.get_installed_skill(sid)
+                if not cur:
+                    raise ValueError("Skill 不存在")
+                body = self._read_json_body()
+                from .skill_brain import validate_skill_safety
+                merged = dict(cur)
+                for k in (
+                    "name", "description", "category", "activation_mode", "scope_chat_id",
+                    "distilled_summary", "distilled_playbook", "anti_patterns",
+                    "trigger_keywords", "use_when", "needs_web", "priority", "enabled", "raw_content",
+                ):
+                    if k in body:
+                        merged[k] = body[k]
+                err = validate_skill_safety(str(merged.get("name") or ""), str(merged.get("distilled_playbook") or merged.get("raw_content") or "ok valid skill"))
+                if err:
+                    raise ValueError(err)
+                merged["id"] = sid
+                saved = bot.storage.upsert_installed_skill(merged)
+                brain = bot.skill_brain.distill_brain(scope_chat_id=0)
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "skill": saved,
+                        "brain": brain,
+                        "skills": bot.storage.list_installed_skills(chat_id=None, enabled_only=False),
+                    },
+                )
+                return
+            if method == "DELETE":
+                ok = bot.storage.delete_installed_skill(sid)
+                brain = bot.skill_brain.distill_brain(scope_chat_id=0)
+                self._send_json(
+                    200,
+                    {
+                        "ok": ok,
+                        "brain": brain,
+                        "skills": bot.storage.list_installed_skills(chat_id=None, enabled_only=False),
+                    },
+                )
+                return
+
         if method == "POST" and path == "/api/skills":
             body = self._read_json_body()
             tpl = str(body.get("prompt_template") or "").strip()
@@ -1498,6 +1655,15 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
         if m_qt and method == "DELETE":
             ok = bot.storage.delete_quote(int(m_qt.group(1)))
             self._send_json(200, {"ok": ok, "quotes": bot.storage.list_quotes(chat_id=0, limit=50)})
+            return
+
+        if method == "POST" and path == "/api/fun/quotes/prune":
+            body = self._read_json_body()
+            cid = int(body.get("chat_id") or 0)
+            dry_run = bool(body.get("dry_run", False))
+            res = bot.social_memory.audit_and_prune_auto_quotes(cid, dry_run=dry_run)
+            res["quotes"] = bot.storage.list_quotes(chat_id=0, limit=50)
+            self._send_json(200, res)
             return
 
         # ── 13. V2 Extensions: Vision Probe / Ops / Raffles / Bone Shop ──

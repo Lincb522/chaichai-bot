@@ -82,6 +82,12 @@ from .multilingual import (
     generate_owner_translation_advice,
     render_owner_translation_dm_html,
 )
+from .skill_brain import (
+    SkillBrainEngine,
+    extract_natural_skill_brain_intent,
+    format_skill_brain_html,
+    parse_ccskill_command,
+)
 from .skill_learner import (
     SKILL_EXEC_SYSTEM_ADDON,
     build_learned_skills_prompt_block,
@@ -316,6 +322,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         )
         self.feedback = RecapEngine(eff, self.storage, self.llm)
         self.social_memory = SocialMemoryLearner(eff, self.storage, self.llm)
+        self.skill_brain = SkillBrainEngine(eff, self.storage, self.llm, self.web)
         self.soul = ChaiChaiSoulEngine(self.storage, timezone=eff.timezone)
         self.image_gen = ImageGenerator(
             self.runtime.get_all,
@@ -2510,6 +2517,23 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
                     arg=vibe_lv,
                 )
                 return
+            sb_intent = extract_natural_skill_brain_intent(dq_strip)
+            if sb_intent is not None:
+                self._handle_skill_brain_command(
+                    chat_id=chat_id,
+                    chat_type=chat_type,
+                    chat_title=chat_title,
+                    message_id=eff_mid,
+                    thread_id=thread_id,
+                    user_id=user_id,
+                    user_name=user_name,
+                    is_privileged=bool(is_owner or is_anon_admin or self._has_perm(user_id=user_id, username=username, chat_id=chat_id, perm="skills")),
+                    is_owner=is_owner,
+                    arg="",
+                    reply_to=reply_to,
+                    parsed_intent=sb_intent,
+                )
+                return
             if is_list_skills_intent(dq_strip):
                 self._handle_skills_list(
                     chat_id=chat_id,
@@ -3421,7 +3445,23 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
             )
             return True
 
-        if cmd in {"skills", "skill"}:
+        if cmd == "skill":
+            self._handle_skill_brain_command(
+                chat_id=chat_id,
+                chat_type=chat_type,
+                chat_title=chat_title,
+                message_id=message_id,
+                thread_id=thread_id,
+                user_id=user_id,
+                user_name=user_name,
+                is_privileged=bool(is_owner or is_anon_admin or self._has_perm(user_id=user_id, username=username, chat_id=chat_id, perm="skills")),
+                is_owner=is_owner,
+                arg=arg,
+                reply_to=reply_to,
+            )
+            return True
+
+        if cmd == "skills":
             self._handle_skills_list(
                 chat_id=chat_id,
                 chat_title=chat_title,
@@ -4210,6 +4250,199 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         patch["social_liveliness"] = lv_new
         self.storage.upsert_chat_settings(chat_id, patch)
         self.api.send_message(chat_id, reply_s, reply_to_message_id=(message_id or None), thread_id=thread_id)
+
+    def _handle_skill_brain_command(
+        self,
+        *,
+        chat_id: int,
+        chat_type: str,
+        chat_title: str,
+        message_id: int,
+        thread_id: int | None,
+        user_id: int,
+        user_name: str,
+        is_privileged: bool,
+        is_owner: bool,
+        arg: str,
+        reply_to: dict | None = None,
+        parsed_intent: dict[str, str] | None = None,
+    ) -> None:
+        """处理 /ccskill 命令及自然语言 Skill 安装、管理、学习蒸馏到大脑与专项调用。"""
+        parsed = parsed_intent or parse_ccskill_command(arg)
+        action = str(parsed.get("action") or "list")
+        target = str(parsed.get("target") or parsed.get("url") or "").strip()
+        rest = str(parsed.get("rest") or parsed.get("arg") or "").strip()
+        scope_cid = chat_id if chat_id < 0 else 0
+        reply_txt = str((reply_to or {}).get("text") or (reply_to or {}).get("caption") or "").strip()
+
+        if action in {"list", "brain"}:
+            skills = self.storage.list_installed_skills(chat_id=scope_cid, include_global=True, enabled_only=False)
+            brain = self.storage.get_skill_brain_state(scope_cid) or self.storage.get_skill_brain_state(0)
+            self.api.send_message(
+                chat_id,
+                format_skill_brain_html(skills, brain),
+                reply_to_message_id=(message_id or None),
+                thread_id=thread_id,
+                disable_preview=True,
+            )
+            return
+
+        if action == "presets":
+            presets = self.skill_brain.list_presets()
+            lines = ["🏪 <b>柴柴内置精选 Skill 商店</b>（一键安装即自动学习并蒸馏入大脑）"]
+            for p in presets:
+                m_tag = "🧠常驻大脑" if p["activation_mode"] == "always" else "⚡智能唤醒"
+                lines.append(
+                    f"• <b>{html.escape(p['name'])}</b> <code>{html.escape(p['slug'])}</code> [{m_tag}]\n"
+                    f"  <i>{html.escape(p['description'])}</i>"
+                )
+            lines.append("\n<i>发送 <code>/ccskill install slug</code> 即可秒装，也可直接丢 GitHub / SKILL.md 链接！</i>")
+            self.api.send_message(chat_id, "\n".join(lines), reply_to_message_id=(message_id or None), thread_id=thread_id)
+            return
+
+        if action == "show":
+            sk = self.skill_brain.find_skill_by_name(target, chat_id=scope_cid)
+            if not sk:
+                self.api.send_message(chat_id, f"没找到名为「{html.escape(target)}」的 Skill 哦，发 <code>/ccskill</code> 查看已装清单～", reply_to_message_id=(message_id or None), thread_id=thread_id)
+                return
+            full = self.storage.get_installed_skill(int(sk["id"])) or sk
+            txt = (
+                f"🧠 <b>Skill 详情 · {html.escape(str(full['name']))}</b> (<code>{html.escape(str(full['slug']))}</code>)\n"
+                f"模式：<code>{html.escape(str(full['activation_mode']))}</code> · 状态：{'启用' if full.get('enabled') else '停用'} · "
+                f"蒸馏代次：v{full.get('distilled_version', 1)} · 已调用 {int(full.get('use_count') or 0)} 次\n\n"
+                f"<blockquote><b>✨ 精华心法</b>\n{html.escape(str(full.get('distilled_summary') or full.get('description') or ''))}\n\n"
+                f"<b>📘 蒸馏实操手册</b>\n{html.escape(str(full.get('distilled_playbook') or '')[:900])}"
+                + (f"\n\n<b>🚫 避坑红线</b>\n{html.escape(str(full['anti_patterns']))}" if full.get("anti_patterns") else "")
+                + "</blockquote>"
+                + (f"\n触发关键词：<code>{html.escape(str(full.get('trigger_keywords') or ''))}</code>" if full.get("trigger_keywords") else "")
+            )
+            self.api.send_message(chat_id, txt, reply_to_message_id=(message_id or None), thread_id=thread_id, disable_preview=True)
+            return
+
+        if action == "run":
+            sk = self.skill_brain.find_skill_by_name(target, chat_id=scope_cid)
+            if not sk:
+                self.api.send_message(chat_id, f"大脑里还没装「{html.escape(target)}」这个 Skill 哦～发 <code>/ccskill</code> 看看清单！", reply_to_message_id=(message_id or None), thread_id=thread_id)
+                return
+            self.api.send_chat_action(chat_id, "typing", thread_id=thread_id)
+            try:
+                persona = self._effective_persona(chat_id)
+                ctx_msgs = self.storage.recent_messages(chat_id, limit=8)
+                ctx_str = "\n".join(f"{m.get('user_name') or '群友'}: {str(m.get('text') or '')[:120]}" for m in ctx_msgs[-6:])
+                res = self.skill_brain.invoke_skill(
+                    sk,
+                    rest or reply_txt or "请结合当前对话直接施展该 Skill",
+                    reply_text=reply_txt,
+                    chat_context=ctx_str,
+                    persona_prompt=str((persona or {}).get("tone_prompt") or ""),
+                    speaker_name=user_name,
+                )
+                self.api.send_message(chat_id, html.escape(res["reply"]), reply_to_message_id=(message_id or None), thread_id=thread_id)
+                if user_id:
+                    self.gate.note_bot_reply(chat_id, user_id, bump_user_cooldown=False)
+            except Exception as exc:
+                self.api.send_message(chat_id, f"调用 Skill 失败：{html.escape(str(exc))}", reply_to_message_id=(message_id or None), thread_id=thread_id)
+            return
+
+        # 下面均为管理/安装/蒸馏操作：需要主人或 skills 权限
+        if not is_privileged:
+            self.api.send_message(chat_id, "🔒 安装、修改、卸载或蒸馏 Skill 到大脑需要主人或拥有「技能权限」的管理员操作哦～", reply_to_message_id=(message_id or None), thread_id=thread_id)
+            return
+
+        install_scope = 0 if is_owner else scope_cid
+
+        if action == "install_url":
+            self.api.send_chat_action(chat_id, "typing", thread_id=thread_id)
+            try:
+                res = self.skill_brain.install_from_url(
+                    target,
+                    scope_chat_id=install_scope,
+                    creator_id=user_id,
+                    creator_name=user_name,
+                )
+                sk = res["skill"]
+                self.api.send_message(
+                    chat_id,
+                    f"🧠 <b>Skill 已安装并学习蒸馏进柴柴大脑！</b>\n\n"
+                    f"<blockquote>名称：<b>{html.escape(str(sk['name']))}</b> (<code>{html.escape(str(sk['slug']))}</code>)\n"
+                    f"模式：<code>{html.escape(str(sk['activation_mode']))}</code> · 范围：{'全局大脑' if int(sk.get('scope_chat_id') or 0) == 0 else '本群专属'}\n"
+                    f"精华心法：{html.escape(str(sk.get('distilled_summary') or ''))}\n"
+                    f"自动唤醒词：{html.escape(str(sk.get('trigger_keywords') or '常驻生效'))}</blockquote>",
+                    reply_to_message_id=(message_id or None),
+                    thread_id=thread_id,
+                    disable_preview=True,
+                )
+            except Exception as exc:
+                self.api.send_message(chat_id, f"安装 Skill 失败：{html.escape(str(exc))}", reply_to_message_id=(message_id or None), thread_id=thread_id)
+            return
+
+        if action == "install_preset_or_md":
+            self.api.send_chat_action(chat_id, "typing", thread_id=thread_id)
+            try:
+                preset_match = next((p for p in self.skill_brain.list_presets() if p["slug"] == target.lower() or p["name"] == target), None)
+                if preset_match:
+                    res = self.skill_brain.install_preset(preset_match["slug"], scope_chat_id=install_scope, creator_id=user_id, creator_name=user_name)
+                elif reply_txt and len(reply_txt) >= 15:
+                    res = self.skill_brain.install_from_markdown(reply_txt, name=target, scope_chat_id=install_scope, source_type="chat", creator_id=user_id, creator_name=user_name)
+                elif len(target) >= 15:
+                    res = self.skill_brain.install_from_markdown(target, scope_chat_id=install_scope, source_type="chat", creator_id=user_id, creator_name=user_name)
+                else:
+                    self.api.send_message(chat_id, "用法：<code>/ccskill install GitHub或SKILL.md链接</code>、<code>/ccskill install 精选slug</code>，或回复一段规范文档发 <code>/ccskill install 技能名</code>～", reply_to_message_id=(message_id or None), thread_id=thread_id)
+                    return
+                sk = res["skill"]
+                self.api.send_message(
+                    chat_id,
+                    f"🧠 <b>Skill「{html.escape(str(sk['name']))}」已装入并蒸馏到柴柴大脑！</b>\n"
+                    f"<blockquote>心法：{html.escape(str(sk.get('distilled_summary') or ''))}\n模式：<code>{html.escape(str(sk['activation_mode']))}</code></blockquote>",
+                    reply_to_message_id=(message_id or None),
+                    thread_id=thread_id,
+                )
+            except Exception as exc:
+                self.api.send_message(chat_id, f"学习安装 Skill 失败：{html.escape(str(exc))}", reply_to_message_id=(message_id or None), thread_id=thread_id)
+            return
+
+        if action in {"distill", "distill_brain"}:
+            self.api.send_chat_action(chat_id, "typing", thread_id=thread_id)
+            try:
+                if action == "distill" and target and target.lower() not in {"brain", "all", "大脑", "全局"}:
+                    sk = self.skill_brain.find_skill_by_name(target, chat_id=scope_cid)
+                    if not sk:
+                        self.api.send_message(chat_id, f"没找到 Skill「{html.escape(target)}」哦～", reply_to_message_id=(message_id or None), thread_id=thread_id)
+                        return
+                    res = self.skill_brain.redistill_skill(int(sk["id"]), sync_url=bool(sk.get("source_url")))
+                    self.api.send_message(chat_id, f"✨ 已重新学习蒸馏 Skill「<b>{html.escape(str(res['skill']['name']))}</b>」(v{res['skill']['distilled_version']}) 并同步更新柴柴大脑！", reply_to_message_id=(message_id or None), thread_id=thread_id)
+                else:
+                    brain = self.skill_brain.distill_brain(scope_chat_id=0)
+                    self.api.send_message(
+                        chat_id,
+                        f"🧠 <b>柴柴大脑已完成全脑融合蒸馏（v{brain.get('distill_version', 1)} · 融合 {brain.get('skill_count', 0)} 个 Skill）！</b>\n\n"
+                        f"<blockquote>{html.escape(str(brain.get('synthesis') or '当前暂无已启用的 Skill'))}</blockquote>",
+                        reply_to_message_id=(message_id or None),
+                        thread_id=thread_id,
+                    )
+            except Exception as exc:
+                self.api.send_message(chat_id, f"蒸馏失败：{html.escape(str(exc))}", reply_to_message_id=(message_id or None), thread_id=thread_id)
+            return
+
+        if action in {"enable", "disable", "remove"}:
+            sk = self.skill_brain.find_skill_by_name(target, chat_id=scope_cid)
+            if not sk:
+                self.api.send_message(chat_id, f"没找到 Skill「{html.escape(target)}」哦～", reply_to_message_id=(message_id or None), thread_id=thread_id)
+                return
+            if not is_owner and int(sk.get("scope_chat_id") or 0) == 0:
+                self.api.send_message(chat_id, "🔒 全局大脑 Skill 仅限主人修改或卸载哦～", reply_to_message_id=(message_id or None), thread_id=thread_id)
+                return
+            if action == "remove":
+                self.storage.delete_installed_skill(int(sk["id"]))
+                self.skill_brain.distill_brain(scope_chat_id=int(sk.get("scope_chat_id") or 0))
+                self.api.send_message(chat_id, f"🗑️ 已卸载 Skill「<b>{html.escape(str(sk['name']))}</b>」并刷新柴柴大脑！", reply_to_message_id=(message_id or None), thread_id=thread_id)
+            else:
+                full = self.storage.get_installed_skill(int(sk["id"])) or sk
+                full["enabled"] = (action == "enable")
+                self.storage.upsert_installed_skill(full)
+                self.skill_brain.distill_brain(scope_chat_id=int(full.get("scope_chat_id") or 0))
+                self.api.send_message(chat_id, f"{'✅ 已启用' if full['enabled'] else '⏸️ 已停用'} Skill「<b>{html.escape(str(full['name']))}</b>」并同步大脑！", reply_to_message_id=(message_id or None), thread_id=thread_id)
+            return
 
     def _handle_skills_list(
         self,
@@ -5669,6 +5902,23 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
             skills_block = build_learned_skills_prompt_block(chat_skills)
             if skills_block:
                 user_prompt_parts.append(skills_block)
+        brain_block, active_brain_skills = self.skill_brain.build_brain_prompt_context(
+            query,
+            chat_id=chat_id,
+            reply_text=reply_raw_text,
+            record_usage=True,
+        )
+        if brain_block:
+            user_prompt_parts.append(brain_block)
+            # 若自动唤醒的 Skill 标记 needs_web=True 且此前未触发联网，即时补搜一次
+            if not web_text and any(bool(s.get("needs_web")) for s in active_brain_skills) and rt.get("web_search_enabled", True):
+                try:
+                    w_res, _ = self.web.search_deep(query, limit=4)
+                    if w_res:
+                        web_text = "\n".join(f"- {r.title}：{r.snippet} ({r.url})" for r in w_res[:4])
+                        user_prompt_parts.append(f"【Skill 自动联网核查参考】\n{web_text}")
+                except Exception:
+                    pass
         social_hint = self.social_memory.build_chat_context_hint(
             chat_id=chat_id,
             user_id=user_id,

@@ -607,6 +607,46 @@ class Storage:
                 );
                 CREATE INDEX IF NOT EXISTS idx_sticker_pool_set ON sticker_pool(set_name);
                 CREATE INDEX IF NOT EXISTS idx_sticker_pool_emoji ON sticker_pool(emoji);
+
+                CREATE TABLE IF NOT EXISTS installed_skills (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    slug TEXT NOT NULL UNIQUE,
+                    name TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    category TEXT NOT NULL DEFAULT 'workflow',
+                    activation_mode TEXT NOT NULL DEFAULT 'auto',
+                    scope_chat_id INTEGER NOT NULL DEFAULT 0,
+                    source_type TEXT NOT NULL DEFAULT 'markdown',
+                    source_url TEXT NOT NULL DEFAULT '',
+                    raw_content TEXT NOT NULL DEFAULT '',
+                    distilled_summary TEXT NOT NULL DEFAULT '',
+                    distilled_playbook TEXT NOT NULL DEFAULT '',
+                    anti_patterns TEXT NOT NULL DEFAULT '',
+                    trigger_keywords TEXT NOT NULL DEFAULT '',
+                    use_when TEXT NOT NULL DEFAULT '',
+                    needs_web INTEGER NOT NULL DEFAULT 0,
+                    priority INTEGER NOT NULL DEFAULT 60,
+                    enabled INTEGER NOT NULL DEFAULT 1,
+                    distilled_version INTEGER NOT NULL DEFAULT 1,
+                    use_count INTEGER NOT NULL DEFAULT 0,
+                    last_used_at REAL NOT NULL DEFAULT 0,
+                    creator_id INTEGER NOT NULL DEFAULT 0,
+                    creator_name TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_installed_skills_scope ON installed_skills(scope_chat_id, enabled, priority DESC);
+                CREATE INDEX IF NOT EXISTS idx_installed_skills_mode ON installed_skills(activation_mode, enabled);
+
+                CREATE TABLE IF NOT EXISTS skill_brain_state (
+                    scope_chat_id INTEGER PRIMARY KEY,
+                    synthesis TEXT NOT NULL DEFAULT '',
+                    skill_index TEXT NOT NULL DEFAULT '',
+                    source_skill_ids TEXT NOT NULL DEFAULT '[]',
+                    skill_count INTEGER NOT NULL DEFAULT 0,
+                    distill_version INTEGER NOT NULL DEFAULT 1,
+                    updated_at REAL NOT NULL DEFAULT 0
+                );
                 """
             )
             # 无损扩展 chat_settings 列（单群精细管理 + 群定位模式 + 真人群友主动搭腔活跃度）
@@ -6402,6 +6442,192 @@ class Storage:
             "last_any_at": float(a_row["created_at"]) if a_row else 0.0,
             "last_is_bot": bool(a_row["is_bot"]) if a_row else False,
         }
+
+    # ── Skill Brain (SKILL.md 安装、管理、学习调用与大脑融合蒸馏) ──
+    @staticmethod
+    def _row_to_installed_skill(row: Any) -> dict:
+        d = dict(row)
+        d["enabled"] = bool(d.get("enabled", 1))
+        d["needs_web"] = bool(d.get("needs_web", 0))
+        d["priority"] = int(d.get("priority") or 60)
+        d["scope_chat_id"] = int(d.get("scope_chat_id") or 0)
+        d["use_count"] = int(d.get("use_count") or 0)
+        d["distilled_version"] = int(d.get("distilled_version") or 1)
+        return d
+
+    def upsert_installed_skill(self, data: dict[str, Any]) -> dict:
+        slug = re.sub(r"[^a-z0-9_-]+", "-", str(data.get("slug") or "").strip().lower()).strip("-_")[:36]
+        if not slug:
+            raise ValueError("Skill slug 不能为空")
+        name = str(data.get("name") or slug).strip()[:48]
+        description = str(data.get("description") or "").strip()[:180]
+        category = str(data.get("category") or "workflow").strip().lower()
+        if category not in {"mindset", "workflow", "tool", "fun"}:
+            category = "workflow"
+        mode = str(data.get("activation_mode") or "auto").strip().lower()
+        if mode not in {"always", "auto", "explicit"}:
+            mode = "auto"
+        scope_cid = int(data.get("scope_chat_id") or 0)
+        source_type = str(data.get("source_type") or "markdown").strip()[:24]
+        source_url = str(data.get("source_url") or "").strip()[:500]
+        raw_content = str(data.get("raw_content") or "")[:32000]
+        distilled_summary = str(data.get("distilled_summary") or "").strip()[:200]
+        distilled_playbook = str(data.get("distilled_playbook") or "").strip()[:1200]
+        anti_patterns = str(data.get("anti_patterns") or "").strip()[:360]
+        trigger_keywords = str(data.get("trigger_keywords") or "").strip()[:280]
+        use_when = str(data.get("use_when") or "").strip()[:160]
+        needs_web = int(bool(data.get("needs_web", False)))
+        priority = max(1, min(100, int(data.get("priority") or 60)))
+        enabled = int(bool(data.get("enabled", True)))
+        creator_id = int(data.get("creator_id") or 0)
+        creator_name = str(data.get("creator_name") or "").strip()[:64]
+        bump_ver = bool(data.get("bump_version", False))
+        sid = int(data.get("id") or 0)
+        now = time.time()
+
+        with self.connect() as c:
+            existing = None
+            if sid > 0:
+                existing = c.execute("SELECT * FROM installed_skills WHERE id=?", (sid,)).fetchone()
+            if existing is None:
+                existing = c.execute("SELECT * FROM installed_skills WHERE slug=?", (slug,)).fetchone()
+            if existing is not None:
+                tid = int(existing["id"])
+                new_ver = int(existing["distilled_version"] or 1) + (1 if bump_ver else 0)
+                eff_raw = raw_content if raw_content else str(existing["raw_content"] or "")
+                c.execute(
+                    """UPDATE installed_skills
+                       SET slug=?, name=?, description=?, category=?, activation_mode=?, scope_chat_id=?,
+                           source_type=?, source_url=?, raw_content=?, distilled_summary=?, distilled_playbook=?,
+                           anti_patterns=?, trigger_keywords=?, use_when=?, needs_web=?, priority=?, enabled=?,
+                           distilled_version=?, updated_at=?
+                       WHERE id=?""",
+                    (
+                        slug, name, description, category, mode, scope_cid,
+                        source_type, source_url, eff_raw, distilled_summary, distilled_playbook,
+                        anti_patterns, trigger_keywords, use_when, needs_web, priority, enabled,
+                        new_ver, now, tid,
+                    ),
+                )
+            else:
+                cur = c.execute(
+                    """INSERT INTO installed_skills(
+                           slug, name, description, category, activation_mode, scope_chat_id,
+                           source_type, source_url, raw_content, distilled_summary, distilled_playbook,
+                           anti_patterns, trigger_keywords, use_when, needs_web, priority, enabled,
+                           distilled_version, use_count, last_used_at, creator_id, creator_name,
+                           created_at, updated_at
+                       ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,0,?,?,?,?)""",
+                    (
+                        slug, name, description, category, mode, scope_cid,
+                        source_type, source_url, raw_content, distilled_summary, distilled_playbook,
+                        anti_patterns, trigger_keywords, use_when, needs_web, priority, enabled,
+                        creator_id, creator_name, now, now,
+                    ),
+                )
+                tid = int(cur.lastrowid)
+            row = c.execute("SELECT * FROM installed_skills WHERE id=?", (tid,)).fetchone()
+            return self._row_to_installed_skill(row)
+
+    def list_installed_skills(
+        self,
+        *,
+        chat_id: int | None = None,
+        include_global: bool = True,
+        enabled_only: bool = False,
+        include_raw: bool = False,
+    ) -> list[dict]:
+        clauses: list[str] = []
+        params: list[Any] = []
+        if chat_id is not None:
+            cid = int(chat_id)
+            if include_global and cid != 0:
+                clauses.append("(scope_chat_id=? OR scope_chat_id=0)")
+                params.append(cid)
+            else:
+                clauses.append("scope_chat_id=?")
+                params.append(cid)
+        if enabled_only:
+            clauses.append("enabled=1")
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        with self.connect() as c:
+            rows = c.execute(
+                f"SELECT * FROM installed_skills {where} ORDER BY enabled DESC, priority DESC, use_count DESC, updated_at DESC",
+                params,
+            ).fetchall()
+        out = [self._row_to_installed_skill(r) for r in rows]
+        if not include_raw:
+            for item in out:
+                item["raw_len"] = len(str(item.get("raw_content") or ""))
+                item["raw_preview"] = str(item.get("raw_content") or "")[:600]
+                item.pop("raw_content", None)
+        return out
+
+    def get_installed_skill(self, skill_id_or_slug: int | str) -> dict | None:
+        with self.connect() as c:
+            if isinstance(skill_id_or_slug, int) or str(skill_id_or_slug).isdigit():
+                row = c.execute("SELECT * FROM installed_skills WHERE id=?", (int(skill_id_or_slug),)).fetchone()
+            else:
+                row = c.execute("SELECT * FROM installed_skills WHERE lower(slug)=?", (str(skill_id_or_slug).strip().lower(),)).fetchone()
+            return self._row_to_installed_skill(row) if row else None
+
+    def delete_installed_skill(self, skill_id: int) -> bool:
+        with self.connect() as c:
+            cur = c.execute("DELETE FROM installed_skills WHERE id=?", (int(skill_id),))
+            return int(cur.rowcount or 0) > 0
+
+    def bump_installed_skill_use(self, skill_id: int) -> None:
+        now = time.time()
+        with self.connect() as c:
+            c.execute(
+                "UPDATE installed_skills SET use_count=use_count+1, last_used_at=? WHERE id=?",
+                (now, int(skill_id)),
+            )
+
+    def get_skill_brain_state(self, scope_chat_id: int = 0) -> dict | None:
+        with self.connect() as c:
+            row = c.execute("SELECT * FROM skill_brain_state WHERE scope_chat_id=?", (int(scope_chat_id or 0),)).fetchone()
+            if not row:
+                return None
+            d = dict(row)
+            try:
+                d["source_skill_ids"] = json.loads(d.get("source_skill_ids") or "[]")
+            except Exception:
+                d["source_skill_ids"] = []
+            return d
+
+    def upsert_skill_brain_state(
+        self,
+        *,
+        scope_chat_id: int = 0,
+        synthesis: str,
+        skill_index: str,
+        source_skill_ids: list[int],
+        skill_count: int,
+    ) -> dict:
+        cid = int(scope_chat_id or 0)
+        now = time.time()
+        ids_json = json.dumps([int(x) for x in (source_skill_ids or [])])
+        with self.connect() as c:
+            cur = c.execute("SELECT distill_version FROM skill_brain_state WHERE scope_chat_id=?", (cid,)).fetchone()
+            ver = (int(cur["distill_version"]) + 1) if cur else 1
+            c.execute(
+                """INSERT INTO skill_brain_state(
+                       scope_chat_id, synthesis, skill_index, source_skill_ids, skill_count, distill_version, updated_at
+                   ) VALUES(?,?,?,?,?,?,?)
+                   ON CONFLICT(scope_chat_id) DO UPDATE SET
+                       synthesis=excluded.synthesis,
+                       skill_index=excluded.skill_index,
+                       source_skill_ids=excluded.source_skill_ids,
+                       skill_count=excluded.skill_count,
+                       distill_version=excluded.distill_version,
+                       updated_at=excluded.updated_at""",
+                (cid, synthesis[:1200], skill_index[:800], ids_json, int(skill_count), ver, now),
+            )
+            row = c.execute("SELECT * FROM skill_brain_state WHERE scope_chat_id=?", (cid,)).fetchone()
+            d = dict(row)
+            d["source_skill_ids"] = [int(x) for x in (source_skill_ids or [])]
+            return d
 
     # ── Maintenance ──────────────────────────────────────────
     def prune_old_data(self, keep_message_days: int = 30) -> None:

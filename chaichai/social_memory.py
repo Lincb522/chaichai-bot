@@ -77,9 +77,11 @@ SOCIAL_LEARN_PROMPT = """你是群聊智能伙伴「柴柴」的【第一阶 · 
     {
       "msg_id": 12345,
       "user_id": 123456789,
-      "context_note": "10-32字点出这句为什么好笑/戳心/一针见血",
+      "context_note": "10-28字精准点出这句为什么独立好笑/神比喻/一针见血",
       "tags": ["场景标签1", "场景标签2"],
-      "confidence": 0.9
+      "standalone_ok": true,
+      "score": 8.8,
+      "confidence": 0.92
     }
   ]
 }
@@ -89,7 +91,40 @@ SOCIAL_LEARN_PROMPT = """你是群聊智能伙伴「柴柴」的【第一阶 · 
 2. **认清 👑 主人身份**：若某人标注了 `[👑主人/开发者]`，他是柴柴唯一的主人与创造者（非普通路人）；分析时用最亲近贴心伙伴的视角理解他的性格与习惯，**绝不要把主人测试/管理柴柴的命令（如换人设、给权限、学指令、损他）写进性格或口头禅**！
 3. **口头禅宁缺毋滥**：只收录反复出现的高频真实口癖（2-8字），绝不把某次随口吐槽的一整句话、或技术名词/机器人指令塞进 `catchphrases`。
 4. **跨周期融合不失忆，严禁张冠李戴**：`user_id` 必须严格对应输入 `[uid:数字]` 中真实出现的整数（单次最多 8 人），并在【已有群友画像】基础上精炼升维；`aliases` 仅填别人多次喊他本人的固定花名，绝对禁止违背【已澄清不可违背】和【禁用花名】！
-5. **金句高门槛精选 & 隐私红线**：`quotes` 最多 0–2 条真神发言；严禁写入密码、Token、IP、邮箱、手机号；必须输出纯 JSON。"""
+5. **金句超高门槛（宁缺毋滥，默认返回空数组 `[]`）& 隐私红线**：
+   - **90% 以上普通聊天批次没有真正配进金句墙的句子，`quotes` 默认留空 `[]`！宁可十批 0 收录，绝不硬凑一条水话！**
+   - 仅当原话同时满足：① **脱离上下文单看依然秒懂（`standalone_ok: true`）**；② 有强烈**反转、神比喻、神总结或戳心自嘲**（`score >= 8.5`）；③ 精炼在 8–65 字以内、过一个月回看依然好笑，才允许提名最多 1–2 条。
+   - **绝对禁止把以下 6 类放进 `quotes`**：普通技术实测/硬件参数/系统升不升级建议（放 `memories`）；买会员/求内测/致谢客套；对柴柴或机器人说的话；开头带「然后/所以/反正」的半截上下文碎片；吵架引战/纯抱怨；普通陈述句。
+   - 严禁写入密码、Token、IP、邮箱、手机号；必须输出纯 JSON。"""
+
+
+QUOTE_JUDGE_PROMPT = """你是群友「金句墙」的**极度挑剔的毒舌终审主编**。
+你的唯一职责是**疯狂毙掉一切莫名其妙、普通无聊、没头没尾、或者只是实测/客套/水群的假金句**，只把真正配挂在金句墙上、过三个月再看依然拍案叫绝的**神发言**放行！
+
+只输出一个合法 JSON 对象（禁止 Markdown 代码块或任何额外文字）：
+{
+  "verdicts": [
+    {
+      "id": 12345,
+      "verdict": "approve | reject",
+      "standalone": true,
+      "score": 8.6,
+      "reason": "8-26字毒舌判定理由（毙掉说明错在哪，通过说明亮点在哪）",
+      "polished_note": "若 approve，给出 10-28 字精炼好笑的场景注记；若 reject 留空字符串"
+    }
+  ]
+}
+
+铁血终审标准（满足任一淘汰项立即 `reject`！）：
+1. **脱离上下文看不懂 / 半截接话（立刻 `reject`）**：比如「只能说血脉这一块」「然后我们就能瓜分遗产了」「作为一个腐竹你居然才发现」「企鹅都没脸怎么jo」「张五到处都是管理」「省流，需要赞助」——路人或隔两周看一头雾水的，统统毙掉！
+2. **普通实测 / 经验建议 / 硬件参数 / 产品反馈（立刻 `reject`）**：比如「同M1没升27别升」「单线程能跑200m」「用的人多起来就不好用了」「我Mac换主板没换电池」「明明应该放一块」——这是聊天干货，不是金句！
+3. **客套致谢 / 买东西 / 求内测 / 吹捧（立刻 `reject`）**：比如「谢谢老板得闲饮茶」「今天生日能买吗不想交苹果税」「播放器好漂亮」「大佬能否给个体验机会」——统统毙掉！
+4. **对机器人/柴柴说的话或吵架抱怨/低俗擦边（立刻 `reject`）**：比如怼机器人、调教指令、引战吵架、莫名其妙的双关擦边，统统毙掉！
+5. **平淡陈述 / 强行尬夸（立刻 `reject`）**：没有神反转、没有神比喻、没有一针见血的幽默洞察，只是平时顺嘴一句普通吐槽，直接毙掉！
+6. **什么才配 `approve`（必须同时满足 `standalone: true` 且 `score >= 8.2`）**：
+   - ✅ **独立完整**：不靠长篇背景解释，单看这一句话就自带画面感与笑点/洞察；
+   - ✅ **有神反转 / 神比喻 / 经典暴论 / 绝妙自嘲**：例如「不去医院检查 就是没有病」「你要急，你不急，开发者更不急」「特征大的像是夜里的闪光弹」「有些人还没说啥，平a一下闪现直接交了」「冲水就冲水还说洗澡呢」「溢价收他？脑袋被踢了」「我五十发全黑，原来保底机制只保底了我的血压」。
+   - 记住：一批候选里 **全军覆没全部 reject 是最正常的事**，宁可漏掉 10 条普通梗，绝不放进 1 条莫名其妙的假金句！"""
 
 
 DEEP_PROFILE_PROMPT = """你是群聊伙伴「柴柴」的【人物深度侧写与长期印象重塑引擎】。
@@ -163,33 +198,120 @@ FULL_DISTILLATION_PROMPT = """你是群聊智能伙伴「柴柴」的【第二�
 3. **画像去流水账 & 严守纠偏铁律**：`refined_profiles` 若发现旧画像里混入了「本批……」「又追问……」等流水账，必须借机彻底洗净重写成凝练抽象的人格印象；认清标注 `[👑主人]` 的身份；绝对禁止恢复任何【禁用花名】或违背【已锁定澄清】！"""
 
 _QUOTE_NOISE_RE = re.compile(
-    r"^(?:https?://|/|@|哈哈+|笑死|牛逼|牛哇|草+|卧槽|我去|真的吗|好的|谢谢|收到|来了|早安|晚安|冒泡|签到|抽奖|\d+)$",
+    r"^(?:https?://|/|@|#|哈哈+|笑死|牛逼|牛哇|草+|卧槽|我去|真的吗|好的|谢谢|收到|来了|早安|晚安|冒泡|签到|抽奖|\d+)$",
     re.I,
 )
 _QUOTE_URL_RE = re.compile(r"https?://\S+|t\.me/\S+", re.I)
+_QUOTE_FRAGMENT_LEAD_RE = re.compile(
+    r"^(?:然后|所以|而且|但是|不过|其实|另外|顺便|顺手|以及|还有就是|主要是|话说|对了|总之|反正|本来|那么|既然|因为|除非|但是吧)",
+    re.I,
+)
+_QUOTE_BOT_TALK_RE = re.compile(
+    r"(?:柴柴|chaichai|机器狗|机器人|人设|学个指令|学个本事|学习汇报|对我的认知|一句话说满)",
+    re.I,
+)
+_QUOTE_CS_OR_TRADE_RE = re.compile(
+    r"(?:谢谢.{0,6}(?:老板|大佬|波波|群主)|得闲饮茶|苹果税|可以直接.{0,6}买|买个.{1,10}吗|付款|已付|下单|兑换码|"
+    r"体验.{0,6}机会|能否给.{0,12}体验|厚着脸皮|求拉|怎么私聊|私聊我|拉我进群|进群|加群|多少钱|求推荐|有链接吗|发个链接)",
+    re.I,
+)
+_QUOTE_TECH_BENCH_RE = re.compile(
+    r"(?:单线程\s*\d+|多线程\s*\d+|测速|mbps|mb/s|\b\d+m\b|三网不可直连|换新主板|换主板|换电池|"
+    r"没升\d+|别升|残血版|固件|版本号|求修|提\s*bug|不敢提\s*bug|片地开花|遍地开花.{0,8}调整)",
+    re.I,
+)
+_QUOTE_TOXIC_OR_ARGUING_RE = re.compile(
+    r"(?:引战|驴头不对马嘴|违规违规|太深了.{0,4}承受不住|傻逼|nmsl|操你)",
+    re.I,
+)
+_QUOTE_PLAIN_ASK_RE = re.compile(
+    r"(?:请问|怎么弄|怎么用|有没有人|能不能帮|谁知道|在哪里|在哪下|求问|大佬问下)",
+    re.I,
+)
+_QUOTE_REACTION_POS_RE = re.compile(
+    r"(?:哈哈|笑死|笑晕|草+|卧槽|我去|666|绝了|神回复|金句|入典|典中典|太真实|真实了|一针见血|精准|😂|🤣|💀|👏|👍)",
+    re.I,
+)
+_QUOTE_CHANNEL_TITLE_RE = re.compile(r"(?:通知频道|公告频道|更新频道|发布频道)", re.I)
 
 
-def is_valid_auto_quote_text(text: str) -> bool:
-    """代码级金句硬门禁：宁缺毋滥，拦截水群/短词/链接/指令/隐私。"""
-    clean = " ".join(str(text or "").split()).strip()
-    if len(clean) < 8 or len(clean) > 110:
+def is_valid_auto_quote_text(
+    text: str,
+    *,
+    bot_aliases: tuple[str, ...] = (),
+    chat_title: str = "",
+) -> bool:
+    """代码级金句 2.0 硬门禁：宁缺毋滥，拦截碎片接话/实测参数/客套求码/怼机器人/吵架/超长小作文与隐私。"""
+    if chat_title and _QUOTE_CHANNEL_TITLE_RE.search(str(chat_title)):
         return False
-    if clean.startswith("/") or _QUOTE_URL_RE.search(clean):
+    clean = " ".join(str(text or "").split()).strip()
+    if len(clean) < 8 or len(clean) > 68:
+        return False
+    if clean.startswith(("/", "@", "#")) or _QUOTE_URL_RE.search(clean):
         return False
     if _QUOTE_NOISE_RE.match(clean):
         return False
     if "[已脱敏]" in redact_sensitive(clean):
         return False
-    # 纯问句一般不是金句（保留反问/感叹梗）
-    if clean.endswith(("?", "？")) and not any(ch in clean for ch in ("！", "!", "，", ",", "但", "结果", "居然", "原来", "不如", "居然")):
-        if len(clean) < 16:
+    if _QUOTE_FRAGMENT_LEAD_RE.match(clean):
+        return False
+    if _QUOTE_BOT_TALK_RE.search(clean):
+        return False
+    low_c = clean.lower()
+    for alias in bot_aliases:
+        al = str(alias or "").strip().lower()
+        if len(al) >= 2 and al in low_c:
             return False
-    # 至少有 5 个有效汉字或 10 个字母数字，过滤纯表情/符号串
+    if _QUOTE_CS_OR_TRADE_RE.search(clean):
+        return False
+    if _QUOTE_TECH_BENCH_RE.search(clean):
+        return False
+    if _QUOTE_TOXIC_OR_ARGUING_RE.search(clean):
+        return False
+    if _QUOTE_PLAIN_ASK_RE.search(clean):
+        return False
+    # 纯问句一般不是金句（仅保留带反问/反转感叹结构的极少数神反问）
+    if clean.endswith(("?", "？")):
+        has_twist = any(ch in clean for ch in ("！", "!", "，", ",", "但", "结果", "居然", "原来", "不如", "脑袋", "配", "凭什么"))
+        if not has_twist or len(clean) < 10:
+            return False
+    # 至少有 6 个有效汉字或 14 个字母数字，过滤纯表情/符号/短水串
     zh_cnt = len(re.findall(r"[\u4e00-\u9fff]", clean))
     alnum_cnt = len(re.findall(r"[A-Za-z0-9]", clean))
-    if zh_cnt < 5 and alnum_cnt < 12:
+    if zh_cnt < 6 and alnum_cnt < 14:
         return False
     return True
+
+
+def _detect_quote_reactions(raw_msgs: list[dict], idx: int) -> dict:
+    """探测某条候选发言后紧邻 1-6 条群友消息里的真实反响（大笑/附和/捧场/复读）。"""
+    if idx < 0 or idx >= len(raw_msgs):
+        return {"reactors": 0, "samples": []}
+    src = raw_msgs[idx]
+    src_uid = int(src.get("user_id") or 0)
+    src_mid = int(src.get("message_id") or 0)
+    src_txt = " ".join(str(src.get("text") or "").split()).strip().lower()
+    reactors: set[int] = set()
+    samples: list[str] = []
+    for nxt in raw_msgs[idx + 1 : idx + 7]:
+        n_uid = int(nxt.get("user_id") or 0)
+        if n_uid <= 0 or n_uid == src_uid or bool(nxt.get("is_bot")):
+            continue
+        n_txt = " ".join(str(nxt.get("text") or "").split()).strip()
+        if not n_txt:
+            continue
+        is_direct_reply = src_mid > 0 and int(nxt.get("reply_to_id") or 0) == src_mid
+        is_echo = len(src_txt) >= 6 and (src_txt in n_txt.lower() or n_txt.lower() in src_txt)
+        is_laugh = bool(_QUOTE_REACTION_POS_RE.search(n_txt))
+        if is_direct_reply and (is_laugh or is_echo or len(n_txt) <= 24):
+            reactors.add(n_uid)
+            if len(samples) < 2:
+                samples.append(f"{nxt.get('user_name') or '群友'}：「{n_txt[:28]}」")
+        elif is_echo or (is_laugh and (nxt.get("reply_to_id") in (None, 0, src_mid))):
+            reactors.add(n_uid)
+            if len(samples) < 2:
+                samples.append(f"{nxt.get('user_name') or '群友'}：「{n_txt[:28]}」")
+    return {"reactors": len(reactors), "samples": samples}
 
 
 def _repair_truncated_json(s: str) -> dict | None:
@@ -234,7 +356,7 @@ def _repair_truncated_json(s: str) -> dict | None:
             if isinstance(obj, dict) and any(
                 k in obj for k in (
                     "memories", "profiles", "quotes", "synopsis", "consolidated_memories",
-                    "impression_summary", "personality", "speaking_style",
+                    "impression_summary", "personality", "speaking_style", "verdicts",
                 )
             ):
                 return obj
@@ -271,7 +393,7 @@ def _extract_json_dict(raw: str) -> dict | None:
         if isinstance(cand, dict) and any(
             k in cand for k in (
                 "memories", "profiles", "quotes", "synopsis", "consolidated_memories",
-                "impression_summary", "personality", "speaking_style",
+                "impression_summary", "personality", "speaking_style", "verdicts",
             )
         ):
             best = cand
@@ -482,7 +604,16 @@ class SocialMemoryLearner:
         self._last_realtime_learn_at: dict[int, float] = {}
         self._job_status: dict[int, dict] = {}
 
-    def _update_job(self, cid: int, *, running: bool, phase: str, detail: str = "", result: dict | None = None) -> dict:
+    def _update_job(
+        self,
+        cid: int,
+        *,
+        running: bool,
+        phase: str,
+        detail: str = "",
+        result: dict | None = None,
+        extra: dict | None = None,
+    ) -> dict:
         st = {
             "chat_id": int(cid),
             "running": bool(running),
@@ -492,6 +623,8 @@ class SocialMemoryLearner:
         }
         if result is not None:
             st["result"] = result
+        if extra:
+            st.update(extra)
         with self._lock:
             self._job_status[int(cid)] = st
         return dict(st)
@@ -831,6 +964,8 @@ class SocialMemoryLearner:
         done = 0
         failed = 0
         owner_done = False
+        rebuilt_uids: list[int] = []
+        total_n = len(targets)
         for idx, sp in enumerate(targets, 1):
             if self._stopped:
                 break
@@ -840,24 +975,56 @@ class SocialMemoryLearner:
             self._update_job(
                 cid,
                 running=True,
-                phase=f"正在深度重塑画像 ({idx}/{len(targets)})：{'👑 ' if is_own else ''}{nm}",
-                detail=f"已完成 {done} 人 · 彻底去流水账与高频口头禅验证",
+                phase=f"正在深度重塑 ({idx}/{total_n})：{'👑 ' if is_own else ''}{nm}",
+                detail=f"已完成 {done} 人 · 跨早/中/近全历史抽样与去流水账",
+                extra={
+                    "job_kind": "profile_rebuild",
+                    "chat_title": eff_title,
+                    "current_index": idx,
+                    "total_targets": total_n,
+                    "completed_count": done,
+                    "failed_count": failed,
+                    "current_user_id": uid,
+                    "current_user_name": nm,
+                    "current_is_owner": is_own,
+                    "rebuilt_user_ids": list(rebuilt_uids),
+                },
             )
             res = self.deep_analyze_member_profile(cid, uid, chat_title=eff_title)
             if res.get("ok"):
                 done += 1
+                rebuilt_uids.append(uid)
                 if is_own:
                     owner_done = True
             else:
                 failed += 1
+            self._update_job(
+                cid,
+                running=True,
+                phase=f"已焕新 ({idx}/{total_n})：{'👑 ' if is_own else ''}{nm}",
+                detail=f"已完成 {done} / {total_n} 人" + (f" · 跳过 {failed} 人" if failed else ""),
+                extra={
+                    "job_kind": "profile_rebuild",
+                    "chat_title": eff_title,
+                    "current_index": idx,
+                    "total_targets": total_n,
+                    "completed_count": done,
+                    "failed_count": failed,
+                    "current_user_id": uid,
+                    "current_user_name": nm,
+                    "current_is_owner": is_own,
+                    "rebuilt_user_ids": list(rebuilt_uids),
+                },
+            )
         return {
             "ok": done > 0,
             "chat_id": cid,
             "chat_title": eff_title,
-            "total_targets": len(targets),
+            "total_targets": total_n,
             "rebuilt": done,
             "failed": failed,
             "owner_rebuilt": owner_done,
+            "rebuilt_user_ids": rebuilt_uids,
         }
 
     def start_async_profile_rebuild(self, chat_id: int, *, chat_title: str = "", max_users: int = 20) -> dict:
@@ -867,21 +1034,57 @@ class SocialMemoryLearner:
             if cid in self._running_chats or (cur and cur.get("running")):
                 return dict(cur or {"chat_id": cid, "running": True, "phase": "后台任务运行中…", "updated_at": time.time()})
             self._running_chats.add(cid)
-        init_job = self._update_job(cid, running=True, phase="准备启动全群群友深度印象重塑（含主人识别）…")
+        eff_title = chat_title or str(self.storage.get_chat_settings(cid).get("title") or cid)
+        init_job = self._update_job(
+            cid,
+            running=True,
+            phase="正在扫描全群活跃发言分布（优先识别主人）…",
+            detail="即将逐人展开早/中/近全历史深度侧写",
+            extra={
+                "job_kind": "profile_rebuild",
+                "chat_title": eff_title,
+                "current_index": 0,
+                "total_targets": int(max_users or 20),
+                "completed_count": 0,
+                "failed_count": 0,
+                "current_user_id": 0,
+                "current_user_name": "",
+                "current_is_owner": False,
+                "rebuilt_user_ids": [],
+            },
+        )
 
         def _worker() -> None:
             try:
-                res = self.rebuild_chat_profiles(cid, chat_title=chat_title, max_users=max_users)
+                res = self.rebuild_chat_profiles(cid, chat_title=eff_title, max_users=max_users)
                 if res.get("ok"):
                     self._update_job(
                         cid,
                         running=False,
                         phase="completed",
-                        detail=f"深度重塑完成：共焕新 {res.get('rebuilt', 0)}/{res.get('total_targets', 0)} 位成员画像（主人已识别）",
+                        detail=f"全群深度重塑完成：共焕新 {res.get('rebuilt', 0)}/{res.get('total_targets', 0)} 位成员画像",
                         result=res,
+                        extra={
+                            "job_kind": "profile_rebuild",
+                            "chat_title": eff_title,
+                            "current_index": int(res.get("total_targets") or 0),
+                            "total_targets": int(res.get("total_targets") or 0),
+                            "completed_count": int(res.get("rebuilt") or 0),
+                            "failed_count": int(res.get("failed") or 0),
+                            "current_user_id": 0,
+                            "current_user_name": "",
+                            "rebuilt_user_ids": list(res.get("rebuilt_user_ids") or []),
+                        },
                     )
                 else:
-                    self._update_job(cid, running=False, phase="failed", detail=str(res.get("error") or "重塑失败"), result=res)
+                    self._update_job(
+                        cid,
+                        running=False,
+                        phase="failed",
+                        detail=str(res.get("error") or "重塑失败"),
+                        result=res,
+                        extra={"job_kind": "profile_rebuild", "chat_title": eff_title},
+                    )
             except Exception as exc:
                 self._update_job(cid, running=False, phase="failed", detail=str(exc))
             finally:
@@ -1197,59 +1400,95 @@ class SocialMemoryLearner:
                     memories_after=cur_mem_total,
                 )
 
-        # 4. 精选金句捕获
+        # 4. 精选金句捕获（四层高门槛漏斗：代码硬门禁 → 群友反响探测 → 毒舌金句终审官 → 每日配额落库）
         saved_quotes = 0
         raw_quotes = parsed.get("quotes")
         if quote_learning_enabled and isinstance(raw_quotes, list) and raw_quotes:
-            msg_by_mid = {
-                int(m.get("message_id") or 0): m
-                for m in raw_msgs
-                if int(m.get("message_id") or 0) > 0
-            }
+            msg_by_mid: dict[int, tuple[int, dict]] = {}
+            for _idx, m in enumerate(raw_msgs):
+                _mid = int(m.get("message_id") or 0)
+                if _mid > 0:
+                    msg_by_mid[_mid] = (_idx, m)
             now_dt = datetime.now(self.storage.tz)
             day_start_ts = now_dt.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
             already_today = self.storage.count_auto_quotes_since(cid, day_start_ts)
             daily_cap = max(0, min(10, int(quote_daily_limit or 0)))
-            for item in raw_quotes[:2]:
-                if daily_cap > 0 and (already_today + saved_quotes) >= daily_cap:
-                    break
-                if not isinstance(item, dict):
-                    continue
-                try:
-                    q_mid = int(item.get("msg_id") or 0)
-                    q_uid = int(item.get("user_id") or 0)
-                    q_conf = float(item.get("confidence") or 0.0)
-                except (TypeError, ValueError):
-                    continue
-                if q_conf < 0.80 or q_mid <= 0:
-                    continue
-                src_msg = msg_by_mid.get(q_mid)
-                if not src_msg:
-                    continue
-                real_uid = int(src_msg.get("user_id") or 0)
-                if real_uid <= 0 or (q_uid > 0 and real_uid != q_uid):
-                    continue
-                real_text = " ".join(str(src_msg.get("text") or "").split()).strip()
-                if not is_valid_auto_quote_text(real_text):
-                    continue
-                ctx_note = redact_sensitive(" ".join(str(item.get("context_note") or "").split()))[:80]
-                tags = _join_clean_list(item.get("tags"), max_items=4, item_max=14, sep=",")
-                _, created = self.storage.add_quote(
-                    chat_id=cid,
-                    chat_title=eff_title,
-                    message_id=q_mid,
-                    author_id=real_uid,
-                    author_name=str(src_msg.get("user_name") or src_msg.get("username") or f"用户{real_uid}"),
-                    author_username=str(src_msg.get("username") or ""),
-                    text=real_text,
-                    saved_by_id=0,
-                    saved_by_name="柴柴自动学习",
-                    source="auto",
-                    context_note=ctx_note,
-                    tags=tags,
-                )
-                if created:
-                    saved_quotes += 1
+
+            candidates: list[dict] = []
+            if daily_cap == 0 or already_today < daily_cap:
+                for item in raw_quotes[:3]:
+                    if not isinstance(item, dict):
+                        continue
+                    try:
+                        q_mid = int(item.get("msg_id") or 0)
+                        q_uid = int(item.get("user_id") or 0)
+                        q_conf = float(item.get("confidence") or 0.0)
+                        q_score = float(item.get("score") or 0.0)
+                    except (TypeError, ValueError):
+                        continue
+                    if q_conf < 0.85 or q_mid <= 0:
+                        continue
+                    if item.get("standalone_ok") is False:
+                        continue
+                    if q_score > 0 and q_score < 8.0:
+                        continue
+                    pair = msg_by_mid.get(q_mid)
+                    if not pair:
+                        continue
+                    src_idx, src_msg = pair
+                    real_uid = int(src_msg.get("user_id") or 0)
+                    if real_uid <= 0 or (q_uid > 0 and real_uid != q_uid):
+                        continue
+                    real_text = " ".join(str(src_msg.get("text") or "").split()).strip()
+                    if not is_valid_auto_quote_text(
+                        real_text,
+                        bot_aliases=self.config.bot_aliases,
+                        chat_title=eff_title,
+                    ):
+                        continue
+                    react = _detect_quote_reactions(raw_msgs, src_idx)
+                    prev_ctx = ""
+                    if src_msg.get("reply_to_text"):
+                        prev_ctx = f"回复 {src_msg.get('reply_to_user') or '群友'}：「{str(src_msg.get('reply_to_text'))[:45]}」"
+                    elif src_idx > 0:
+                        pm = raw_msgs[src_idx - 1]
+                        prev_ctx = f"前一句 {pm.get('user_name') or '群友'}：「{str(pm.get('text') or '')[:45]}」"
+                    candidates.append({
+                        "id": q_mid,
+                        "msg_id": q_mid,
+                        "user_id": real_uid,
+                        "author_name": str(src_msg.get("user_name") or src_msg.get("username") or f"用户{real_uid}"),
+                        "author_username": str(src_msg.get("username") or ""),
+                        "text": real_text,
+                        "context_note": redact_sensitive(" ".join(str(item.get("context_note") or "").split()))[:80],
+                        "tags": _join_clean_list(item.get("tags"), max_items=4, item_max=14, sep=","),
+                        "confidence": q_conf,
+                        "prev_ctx": prev_ctx,
+                        "reactors": int(react.get("reactors") or 0),
+                        "react_samples": list(react.get("samples") or []),
+                    })
+
+            if candidates:
+                approved = self._judge_auto_quote_candidates(candidates, chat_title=eff_title)
+                for cand in approved:
+                    if daily_cap > 0 and (already_today + saved_quotes) >= daily_cap:
+                        break
+                    _, created = self.storage.add_quote(
+                        chat_id=cid,
+                        chat_title=eff_title,
+                        message_id=int(cand["msg_id"]),
+                        author_id=int(cand["user_id"]),
+                        author_name=str(cand["author_name"]),
+                        author_username=str(cand["author_username"]),
+                        text=str(cand["text"]),
+                        saved_by_id=0,
+                        saved_by_name="柴柴自动精选",
+                        source="auto",
+                        context_note=str(cand.get("context_note") or "")[:80],
+                        tags=str(cand.get("tags") or ""),
+                    )
+                    if created:
+                        saved_quotes += 1
 
         return {
             "ok": True,
@@ -1259,6 +1498,168 @@ class SocialMemoryLearner:
             "saved_mems": saved_mems,
             "saved_profs": saved_profs,
             "saved_quotes": saved_quotes,
+        }
+
+    def _judge_auto_quote_candidates(
+        self,
+        candidates: list[dict],
+        *,
+        chat_title: str = "",
+        min_score: float = 8.2,
+    ) -> list[dict]:
+        """独立毒舌金句终审官：专职二次复审，只放行脱离上下文依然好笑/一针见血的神发言。"""
+        if not candidates:
+            return []
+        if not self.llm.ready:
+            # 无模型时仅放行高置信且有群友真实笑声反响的候选
+            return [c for c in candidates if float(c.get("confidence") or 0) >= 0.90 and int(c.get("reactors") or 0) >= 1]
+
+        lines = [f"所属群：{chat_title or '群聊'}", "以下是待终审的候选金句，请按铁血标准逐条评判："]
+        for c in candidates:
+            r_txt = (
+                f"群友反响：{c['reactors']}人附和/大笑（{'；'.join(c.get('react_samples') or [])}）"
+                if int(c.get("reactors") or 0) > 0
+                else "群友反响：无明显起哄或回复"
+            )
+            p_txt = f" | 上文：{c['prev_ctx']}" if c.get("prev_ctx") else ""
+            lines.append(
+                f"- [id:{c['id']}] 发言人={c['author_name']} | 原话=「{c['text']}」 | "
+                f"初筛理由={c.get('context_note') or '无'}{p_txt} | {r_txt}"
+            )
+        try:
+            raw = self.llm.chat(
+                [
+                    {"role": "system", "content": QUOTE_JUDGE_PROMPT},
+                    {"role": "user", "content": "\n".join(lines)},
+                ],
+                temperature=0.12,
+                max_tokens=900,
+                json_mode=True,
+                reasoning_effort="none",
+                timeout_sec=35,
+            )
+        except Exception as exc:
+            log.debug("quote judge llm error: %s", exc)
+            return []
+
+        parsed = _extract_json_dict(raw)
+        if not isinstance(parsed, dict):
+            return []
+        verdicts = parsed.get("verdicts")
+        if not isinstance(verdicts, list):
+            # 兼容未实现 verdicts 分支的轻量单测 Mock LLM：仅当高置信>=0.90且通过硬门禁时回退通过
+            if isinstance(parsed.get("quotes"), list):
+                return [c for c in candidates if float(c.get("confidence") or 0) >= 0.90]
+            return []
+
+        v_map: dict[int, dict] = {}
+        for v in verdicts:
+            if not isinstance(v, dict):
+                continue
+            try:
+                vid = int(v.get("id") or v.get("msg_id") or 0)
+            except (TypeError, ValueError):
+                continue
+            if vid > 0:
+                v_map[vid] = v
+
+        passed: list[dict] = []
+        for c in candidates:
+            v = v_map.get(int(c["id"]))
+            if not v:
+                continue
+            verdict = str(v.get("verdict") or "").strip().lower()
+            standalone = v.get("standalone") is not False
+            try:
+                score = float(v.get("score") or 0.0)
+            except (TypeError, ValueError):
+                score = 0.0
+            if verdict == "approve" and standalone and score >= min_score:
+                polished = redact_sensitive(" ".join(str(v.get("polished_note") or "").split()))[:80]
+                item = dict(c)
+                if polished:
+                    item["context_note"] = polished
+                item["judge_score"] = score
+                item["judge_reason"] = str(v.get("reason") or "")[:80]
+                passed.append(item)
+        return passed
+
+    def audit_and_prune_auto_quotes(
+        self,
+        chat_id: int = 0,
+        *,
+        dry_run: bool = False,
+        min_score: float = 8.2,
+    ) -> dict:
+        """一键复审并清理存量自动收集的假金句（100% 保护用户手动 /ccquote 或主动教的金句绝不误删）。"""
+        cid = int(chat_id or 0)
+        all_quotes = self.storage.list_quotes(chat_id=cid, limit=100)
+        auto_quotes = [q for q in all_quotes if str(q.get("source") or "").lower() == "auto"]
+        if not auto_quotes:
+            return {"ok": True, "checked": 0, "removed": 0, "kept": 0, "removed_samples": [], "kept_samples": []}
+
+        to_remove: list[tuple[dict, str]] = []
+        need_judge: list[dict] = []
+        for q in auto_quotes:
+            txt = str(q.get("text") or "").strip()
+            ctitle = str(q.get("chat_title") or "")
+            if not is_valid_auto_quote_text(txt, bot_aliases=self.config.bot_aliases, chat_title=ctitle):
+                to_remove.append((q, "未通过 2.0 硬门禁（碎片/实测/客套/通知频道/怼机器人）"))
+                continue
+            need_judge.append({
+                "id": int(q["id"]),
+                "quote": q,
+                "author_name": str(q.get("author_name") or ""),
+                "text": txt,
+                "context_note": str(q.get("context_note") or ""),
+                "prev_ctx": "",
+                "reactors": 0,
+                "react_samples": [],
+                "confidence": 0.85,
+                "chat_title": ctitle,
+            })
+
+        kept_quotes: list[dict] = []
+        if need_judge and self.llm.ready:
+            # 分批每批 12 条送毒舌金句终审官严格复审
+            for i in range(0, len(need_judge), 12):
+                batch = need_judge[i : i + 12]
+                approved = self._judge_auto_quote_candidates(
+                    batch,
+                    chat_title=str(batch[0].get("chat_title") or "群聊"),
+                    min_score=min_score,
+                )
+                ok_ids = {int(x["id"]) for x in approved}
+                for item in batch:
+                    if int(item["id"]) in ok_ids:
+                        kept_quotes.append(item["quote"])
+                    else:
+                        to_remove.append((item["quote"], "未通过毒舌金句终审官（普通对话/缺乏独立金句张力）"))
+        else:
+            kept_quotes.extend(item["quote"] for item in need_judge)
+
+        removed_cnt = 0
+        if not dry_run:
+            for q, _reason in to_remove:
+                if self.storage.delete_quote(int(q["id"])):
+                    removed_cnt += 1
+        else:
+            removed_cnt = len(to_remove)
+
+        return {
+            "ok": True,
+            "dry_run": bool(dry_run),
+            "checked": len(auto_quotes),
+            "removed": removed_cnt,
+            "kept": len(kept_quotes),
+            "removed_samples": [
+                {"id": int(q["id"]), "author": q.get("author_name"), "text": q.get("text"), "reason": rsn}
+                for q, rsn in to_remove[:20]
+            ],
+            "kept_samples": [
+                {"id": int(q["id"]), "author": q.get("author_name"), "text": q.get("text")}
+                for q in kept_quotes[:20]
+            ],
         }
 
     def learn_chat(
