@@ -539,9 +539,12 @@ const NAV_ITEMS = [
   socialChatFilter: 'all',
   socialSubTab: 'profiles',
   socialSearch: '',
-  skillBrainData: { skills: [], brain: null, presets: [], learned_skills: [], groups: [] },
+  skillBrainData: { skills: [], brain: null, presets: [], learned_skills: [], groups: [], updatable_count: 0 },
   skillBrainTab: 'installed',
   skillBrainSearch: '',
+  skillPresetCat: 'all',
+  skillPresetSearch: '',
+  skillRemoteUpdates: {},
   watchData: { enabled: true, watches: [], events: [], groups: [], known_members: [] },
   watchSubTab: 'rules',
   watchEventTypeFilter: 'all',
@@ -3476,12 +3479,12 @@ function renderSettings() {
       <div class="hint" style="margin:-6px 0 12px">适用于支持 <code>reasoning_effort</code> 的推理模型（如 DeepSeek thinking / o 系列 / Gemini thinking），0 秒热生效；若模型不支持该字段会自动忽略回退。</div>
       ${mkSwitch('use_persona_temp', '优先使用当前人设的温度与字数上限', '关闭后统一使用上方全局温度参数', s.use_persona_temp)}
       <hr style="border:none;border-top:1px solid var(--border);margin:14px 0">
-      ${mkSwitch('web_search_enabled', '启用独立网络知识库（实时网页联网搜索兜底）', '当群友问超出本地 general 文档的问题（如 NAS/Docker/百科/时事）时，自动联网检索网页摘要喂给大模型参考；查天气已单独走专用天气接口', s.web_search_enabled)}
-      <div class="hint" style="margin:6px 0 10px">提示：默认 <code>auto</code> 未填 Key 时走免费 DuckDuckGo（机房 IP 易受反爬限制返回空）；建议填入免费额度的 <b>Tavily</b>（tavily.com）或 <b>博查 Bocha</b>（bochaai.com）API Key，全网中文联网搜索会稳定很多。</div>
+      ${mkSwitch('web_search_enabled', '启用独立网络知识库（多源并发全网 + 软件垂直联网搜索）', '当群友搜软件/App/开源工具/新闻/价格/技术问题时，自动并发检索多源摘要与网页正文喂给大模型；查天气已单独走专用天气接口', s.web_search_enabled)}
+      <div class="hint" style="margin:6px 0 10px">提示：默认 <code>auto</code>（未填 Key 自动启用 <b>multi 多源并发引擎</b>：Bing + 360 全网 + Apple App Store 双区 + GitHub + Homebrew + Wikipedia + Google News + 相关性蜜罐过滤），0 配置即可搜软件/新闻/百科；若填入 <b>Tavily</b> / <b>博查 Bocha</b> Key 或自建 <b>SearXNG</b> 则优先主源并保留免费多源兜底。</div>
       <div class="grid grid-3">
         <div class="field"><label>联网搜索服务商</label>
           <select class="select" name="web_search_provider">
-            ${['auto', 'tavily', 'bocha', 'searxng', 'ddg', 'off'].map((p) => `<option value="${p}" ${s.web_search_provider===p?'selected':''}>${p}</option>`).join('')}
+            ${['auto', 'multi', 'tavily', 'bocha', 'searxng', 'ddg', 'off'].map((p) => `<option value="${p}" ${s.web_search_provider===p?'selected':''}>${p}</option>`).join('')}
           </select>
         </div>
         <div class="field"><label>自定义 Endpoint（SearXNG / Bocha 等）</label><input class="input" name="web_search_endpoint" value="${esc(s.web_search_endpoint)}"></div>
@@ -3489,6 +3492,14 @@ function renderSettings() {
       </div>
       ${mkSecretField('web_search_api_key', '联网搜索 API Key（Tavily / Bocha 需要）', s.web_search_api_key_configured, s.web_search_api_key_masked)}
       <div class="field"><label>联网代理（可选）</label><input class="input" name="web_search_proxy_url" value="${esc(s.web_search_proxy_url)}"></div>
+      <div style="margin:8px 0 10px;padding:10px 12px;border-radius:10px;background:var(--bg-input);border:1px solid var(--border)">
+        <div style="font-size:12px;font-weight:650;color:var(--text-muted);margin-bottom:6px">🔍 联网搜索在线实测（验证全网 / App Store / GitHub / 新闻真实命中）</div>
+        <div class="row" style="gap:8px">
+          <input id="web-test-q" class="input" style="flex:1" placeholder="试试搜 general、Infuse vs VidHub、Raycast、小米 SU7 价格…">
+          <button class="btn btn-sm" type="button" onclick="runWebSearchLiveTest(this)">立即实测搜索</button>
+        </div>
+        <div id="web-test-out" style="display:none;margin-top:8px;font-size:12px;line-height:1.55"></div>
+      </div>
       ${mkSwitch('show_sources_footer', '回复末尾附带知识库 / 联网参考来源角标', '方便群友与管理员确认信息出处', s.show_sources_footer)}
     </form>`;
   } else if (state.settingsTab === 'gate') {
@@ -5818,36 +5829,59 @@ const SKILL_MODE_META = {
   auto: { label: '⚡ 智能唤醒', pill: 'info', desc: '聊到相关关键词或语境时毫秒级自动唤醒完整蒸馏手册' },
   explicit: { label: '🎯 点名调用', pill: '', desc: '仅在群友发 /ccskill run 或明确点名时专项施展' },
 };
-const SKILL_CAT_LABEL = { mindset: '思维底色', workflow: '专业工作流', tool: '检索工具', fun: '互动玩法' };
+const SKILL_CAT_LABEL = { mindset: '思维底色', workflow: '研发运维', tool: '效率工具', fun: '群聊整活' };
+const SKILL_CAT_TABS = [
+  ['all', '全部'],
+  ['mindset', '🧠 思维底色'],
+  ['workflow', '⚙️ 研发运维'],
+  ['tool', '🌐 效率工具'],
+  ['fun', '🎉 群聊整活'],
+];
+
+function applySkillBrainSnapshot(res) {
+  if (!state.skillBrainData) state.skillBrainData = { skills: [], brain: null, presets: [], learned_skills: [], groups: [], updatable_count: 0 };
+  if (Array.isArray(res.skills)) state.skillBrainData.skills = res.skills;
+  if (Array.isArray(res.presets)) state.skillBrainData.presets = res.presets;
+  if (res.brain !== undefined && res.brain !== null) state.skillBrainData.brain = res.brain;
+  if (typeof res.updatable_count === 'number') state.skillBrainData.updatable_count = res.updatable_count;
+}
 
 function renderSkillBrain() {
   const root = document.getElementById('view-root');
   if (!root) return;
-  const d = state.skillBrainData || { skills: [], brain: null, presets: [], learned_skills: [], groups: [] };
+  const d = state.skillBrainData || { skills: [], brain: null, presets: [], learned_skills: [], groups: [], updatable_count: 0 };
   const skills = d.skills || [];
   const brain = d.brain || null;
   const presets = d.presets || [];
   const learned = d.learned_skills || [];
   const groups = (d.groups || []).filter((g) => Number(g.chat_id) < 0);
   const grpMap = Object.fromEntries(groups.map((g) => [String(g.chat_id), g.title || String(g.chat_id)]));
+  const remoteMap = state.skillRemoteUpdates || {};
 
   const enabledCnt = skills.filter((s) => s.enabled).length;
   const alwaysCnt = skills.filter((s) => s.enabled && s.activation_mode === 'always').length;
   const autoCnt = skills.filter((s) => s.enabled && s.activation_mode === 'auto').length;
   const totalUses = skills.reduce((acc, s) => acc + Number(s.use_count || 0), 0);
+  const updatableIds = new Set();
+  skills.forEach((s) => {
+    const r = remoteMap[String(s.id)];
+    if (s.update_available || (r && r.update_available)) updatableIds.add(Number(s.id));
+  });
+  const updatableCnt = updatableIds.size;
+  const installedPresetCnt = presets.filter((p) => p.installed).length;
   const grpOpts = '<option value="0">全局大脑（所有群生效）</option>' + groups.map((g) => `<option value="${g.chat_id}">仅限：${esc(g.title || g.chat_id)}</option>`).join('');
 
   const brainCardHtml = `
     <div class="soc-kpi-strip">
       <div class="soc-kpi">
-        <div class="soc-kpi-label"><span>已安装 Skill 包</span><span>启用 ${enabledCnt} 个</span></div>
+        <div class="soc-kpi-label"><span>已安装 Skill 包</span><span>${updatableCnt > 0 ? `<strong style="color:var(--warn)">⬆️ 可升级 ${updatableCnt}</strong>` : `启用 ${enabledCnt} 个`}</span></div>
         <div class="soc-kpi-val">${skills.length}</div>
         <div class="soc-kpi-sub">常驻大脑 ${alwaysCnt} · 智能唤醒 ${autoCnt}</div>
       </div>
       <div class="soc-kpi">
         <div class="soc-kpi-label"><span>大脑融合代次</span><span>${brain && brain.synthesis ? '已内化' : '待融合'}</span></div>
         <div class="soc-kpi-val">v${brain ? (brain.distill_version || 1) : 0}</div>
-        <div class="soc-kpi-sub">${brain && brain.updated_at ? '同步于 ' + fmtTime(brain.updated_at) : '安装后自动融合蒸馏'}</div>
+        <div class="soc-kpi-sub">${brain && brain.updated_at ? '同步于 ' + fmtTime(brain.updated_at) : '安装/升级后自动融合蒸馏'}</div>
       </div>
       <div class="soc-kpi">
         <div class="soc-kpi-label"><span>累计唤醒调用</span><span>自动 + 点名</span></div>
@@ -5855,25 +5889,27 @@ function renderSkillBrain() {
         <div class="soc-kpi-sub">含自动路由唤醒与手动试跑</div>
       </div>
       <div class="soc-kpi">
-        <div class="soc-kpi-label"><span>群聊口语小指令</span><span>/ccteach</span></div>
-        <div class="soc-kpi-val">${learned.length}</div>
-        <div class="soc-kpi-sub">一句话教出的群内快捷本事</div>
+        <div class="soc-kpi-label"><span>精选商店 / 口语指令</span><span>商店已装 ${installedPresetCnt}</span></div>
+        <div class="soc-kpi-val">${presets.length}</div>
+        <div class="soc-kpi-sub">4 大分类精品 Skill · 口语指令 ${learned.length} 条</div>
       </div>
     </div>
 
     <div class="soc-soul-card">
-      <div class="card-head" style="margin-bottom:8px">
+      <div class="card-head" style="margin-bottom:8px;gap:8px;flex-wrap:wrap">
         <div>
           <h3 class="card-title">🧠 柴柴大脑已蒸馏内化的思维总纲</h3>
-          <div class="card-sub">将所有已启用的常驻 Skill 去重融合、消解冲突后自动注入柴柴主对话，高密度低开销</div>
+          <div class="card-sub">将所有已启用的常驻 Skill 去重融合、消解冲突后自动注入柴柴主对话；支持一键检测版本与升级重蒸馏</div>
         </div>
-        <div class="row">
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          <button class="btn btn-sm" type="button" onclick="checkAllSkillUpdates(this)">${ICONS.refresh}<span>检查更新</span></button>
+          <button class="btn btn-sm ${updatableCnt > 0 ? 'btn-primary' : ''}" type="button" onclick="upgradeAllInstalledSkills(this)">${ICONS.upload}<span>${updatableCnt > 0 ? `一键升级全部 (${updatableCnt})` : '一键升级全部'}</span></button>
           <button class="btn btn-sm" type="button" onclick="openInstallMarkdownSkillModal()">${ICONS.plus}<span>导入 SKILL.md</span></button>
           <button class="btn btn-sm btn-primary" type="button" onclick="triggerDistillBrain(this)">${ICONS.spark}<span>全脑融合蒸馏</span></button>
         </div>
       </div>
       <div class="soc-soul-box">
-        <div class="soc-soul-box-body" style="white-space:pre-wrap">${brain && brain.synthesis ? esc(brain.synthesis) : '<span style="color:var(--text-dim)">还没有常驻 Skill 融合进柴柴大脑。可以直接在下方粘贴 GitHub / SKILL.md 链接安装，或切到「精选 Skill 商店」一键安装内置精品技能！</span>'}</div>
+        <div class="soc-soul-box-body" style="white-space:pre-wrap">${brain && brain.synthesis ? esc(brain.synthesis) : '<span style="color:var(--text-dim)">还没有常驻 Skill 融合进柴柴大脑。可以直接在下方粘贴 GitHub / SKILL.md 链接安装，或切到「精选 Skill 商店」从 24 套实战技能里一键装配！</span>'}</div>
       </div>
     </div>
   `;
@@ -5886,6 +5922,15 @@ function renderSkillBrain() {
       const mInfo = SKILL_MODE_META[s.activation_mode] || SKILL_MODE_META.auto;
       const kws = String(s.trigger_keywords || '').split(/[,，、]+/).map((x) => x.trim()).filter(Boolean);
       const safeJson = JSON.stringify(s).replace(/'/g, '&#39;');
+      const rInfo = remoteMap[String(s.id)] || null;
+      const hasUpd = !!(s.update_available || (rInfo && rInfo.update_available));
+      const curVer = s.source_version || '1.0.0';
+      const latestVer = (rInfo && rInfo.update_available && rInfo.latest_version) ? rInfo.latest_version : (s.latest_version || curVer);
+      const upgradeBtnHtml = hasUpd
+        ? `<button class="btn btn-sm btn-primary" type="button" onclick="upgradeSingleInstalledSkill(${s.id}, false, this)">⬆️ 升级 v${esc(latestVer)}</button>`
+        : (s.can_upgrade
+            ? `<button class="btn btn-sm" type="button" onclick="upgradeSingleInstalledSkill(${s.id}, false, this)">⬆️ 检查升级</button>`
+            : '');
       return `
         <div class="prof-card" style="${s.enabled ? '' : 'opacity:.62'}">
           <div class="row-between" style="align-items:flex-start;gap:10px">
@@ -5893,6 +5938,8 @@ function renderSkillBrain() {
               <div class="prof-name-row">
                 <span class="prof-name">${esc(s.name)}</span>
                 <code style="font-size:11px">${esc(s.slug)}</code>
+                <span class="pill" style="font-size:10.5px">v${esc(curVer)}</span>
+                ${hasUpd ? `<span class="pill warn" style="font-size:10.5px">⬆️ 新版 v${esc(latestVer)}</span>` : ''}
                 <span class="pill ${mInfo.pill}" style="font-size:10.5px">${mInfo.label}</span>
                 <span class="pill" style="font-size:10.5px">${esc(SKILL_CAT_LABEL[s.category] || s.category)}</span>
                 ${s.needs_web ? '<span class="pill warn" style="font-size:10.5px">🌐 联动联网</span>' : ''}
@@ -5929,22 +5976,23 @@ function renderSkillBrain() {
 
           <div class="prof-foot">
             <span>权重 ${s.priority || 60} · 更新于 ${fmtTime(s.updated_at)}</span>
-            <div class="row" style="gap:6px">
+            <div class="row" style="gap:6px;flex-wrap:wrap">
               <button class="btn btn-sm" type="button" onclick='openRunSkillModal(${safeJson})'>⚡ 试跑</button>
-              <button class="btn btn-sm" type="button" onclick="redistillInstalledSkill(${s.id}, ${s.source_url ? 'true' : 'false'}, this)">🧪 ${s.source_url ? '同步重蒸馏' : '重蒸馏'}</button>
+              ${upgradeBtnHtml}
+              <button class="btn btn-sm" type="button" onclick="redistillInstalledSkill(${s.id}, ${s.source_url ? 'true' : 'false'}, this)">🧪 重蒸馏</button>
               <button class="btn btn-sm" type="button" onclick='openEditInstalledSkillModal(${safeJson})'>${ICONS.edit}<span>编辑</span></button>
               <button class="btn btn-sm btn-danger" type="button" onclick="deleteInstalledSkill(${s.id}, '${esc(s.name)}')">${ICONS.trash}</button>
             </div>
           </div>
         </div>`;
-    }).join('')}</div>` : `<div class="card"><div class="empty">还没有安装任何 Skill 技能包。可以在上方直接贴一个 GitHub 仓库 / SKILL.md 链接，或点「精选 Skill 商店」一键装配！</div></div>`;
+    }).join('')}</div>` : `<div class="card"><div class="empty">还没有安装任何 Skill 技能包。可以在上方直接贴一个 GitHub 仓库 / SKILL.md 链接，或点「精选 Skill 商店」从 ${presets.length} 套实战 Skill 里一键装配！</div></div>`;
 
     tabBody = `
       <div class="card" style="margin-bottom:14px">
         <div class="card-head" style="margin-bottom:10px">
           <div>
             <h3 class="card-title">从 GitHub / SKILL.md / 公网链接一键安装学习</h3>
-            <div class="card-sub">自动识别 GitHub 仓库/目录/blob 与标准 SKILL.md Frontmatter，SSRF 安全拉取并蒸馏成高密度脑内手册；也可在群里直接说「柴柴 安装这个 skill 链接」</div>
+            <div class="card-sub">自动识别 GitHub 仓库/目录/blob 与标准 SKILL.md Frontmatter，SSRF 安全拉取并蒸馏入脑；后续支持一键检测远端更新并升级</div>
           </div>
         </div>
         <div class="row" style="gap:8px;flex-wrap:wrap">
@@ -5959,39 +6007,75 @@ function renderSkillBrain() {
           <button class="btn btn-primary" type="button" onclick="installSkillFromUrl(this)">${ICONS.download}<span>拉取并蒸馏入脑</span></button>
         </div>
       </div>
-      <div class="row-between" style="margin-bottom:10px">
+      <div class="row-between" style="margin-bottom:10px;gap:8px;flex-wrap:wrap">
         <input class="input" style="max-width:280px" placeholder="搜索已装 Skill 名称 / 关键词…" value="${esc(state.skillBrainSearch)}" oninput="state.skillBrainSearch=this.value;renderSkillBrain()">
-        <span style="font-size:12px;color:var(--text-dim)">共 ${filtered.length} 个 Skill · 群内可用 <code>/ccskill</code> 管理调用</span>
+        <span style="font-size:12px;color:var(--text-dim)">共 ${filtered.length} 个 Skill · 群内可用 <code>/ccskill check</code> / <code>/ccskill upgrade all</code></span>
       </div>
       ${cardsHtml}
     `;
   } else if (state.skillBrainTab === 'presets') {
-    const installedSet = new Set(skills.map((s) => String(s.slug || '').toLowerCase()));
+    const installedBySlug = Object.fromEntries(skills.map((s) => [String(s.slug || '').toLowerCase(), s]));
+    const activeCat = state.skillPresetCat || 'all';
+    const pq = (state.skillPresetSearch || '').trim().toLowerCase();
+    const catCounts = { all: presets.length, mindset: 0, workflow: 0, tool: 0, fun: 0 };
+    presets.forEach((p) => { if (catCounts[p.category] !== undefined) catCounts[p.category] += 1; });
+    const filteredPresets = presets.filter((p) => {
+      if (activeCat !== 'all' && p.category !== activeCat) return false;
+      if (pq) {
+        const hay = `${p.name} ${p.slug} ${p.description} ${p.use_when} ${p.trigger_keywords}`.toLowerCase();
+        if (!hay.includes(pq)) return false;
+      }
+      return true;
+    });
+    const catChips = SKILL_CAT_TABS.map(([ck, lbl]) =>
+      `<button type="button" class="chip ${activeCat === ck ? 'active' : ''}" onclick="state.skillPresetCat='${ck}';renderSkillBrain()">${lbl} (${catCounts[ck] || 0})</button>`
+    ).join('');
+    const starterMissing = ['shuorenhua-master', 'pua-deep-solver', 'fact-checker-web', 'info-distiller'].filter((sl) => !installedBySlug[sl]);
+
     tabBody = `
-      <div class="prof-grid">
-        ${presets.map((p) => {
-          const has = installedSet.has(String(p.slug || '').toLowerCase());
+      <div class="card" style="margin-bottom:12px;padding:12px 14px">
+        <div class="row-between" style="gap:10px;flex-wrap:wrap">
+          <div class="filter-bar" style="margin-bottom:0">${catChips}</div>
+          <div class="row" style="gap:8px;flex-wrap:wrap">
+            <input class="input" style="width:220px;padding:6px 10px" placeholder="搜商店技能名 / 场景 / 词…" value="${esc(state.skillPresetSearch)}" oninput="state.skillPresetSearch=this.value;renderSkillBrain()">
+            ${starterMissing.length ? `<button class="btn btn-sm btn-primary" type="button" onclick="installPresetBatch(${JSON.stringify(starterMissing).replace(/"/g, '&quot;')}, this)">⚡ 一键装推荐 4 件套</button>` : '<span class="pill ok">✓ 核心 4 件套已就绪</span>'}
+          </div>
+        </div>
+      </div>
+      ${filteredPresets.length ? `<div class="prof-grid">
+        ${filteredPresets.map((p) => {
+          const cur = installedBySlug[String(p.slug || '').toLowerCase()] || null;
+          const has = !!cur || !!p.installed;
+          const needsUpd = !!(p.update_available || (cur && cur.update_available));
+          const instId = Number(p.installed_id || (cur && cur.id) || 0);
           const mInfo = SKILL_MODE_META[p.activation_mode] || SKILL_MODE_META.auto;
+          let actionBtn = `<button class="btn btn-sm btn-primary" type="button" onclick="installPresetSkill('${esc(p.slug)}', this)">+ 一键安装蒸馏</button>`;
+          if (needsUpd && instId > 0) {
+            actionBtn = `<button class="btn btn-sm btn-primary" type="button" onclick="upgradeSingleInstalledSkill(${instId}, false, this)">⬆️ 升级到 v${esc(p.version || '1.0.0')}</button>`;
+          } else if (has) {
+            actionBtn = `<button class="btn btn-sm" type="button" onclick="installPresetSkill('${esc(p.slug)}', this)">✓ 已入脑 v${esc(p.installed_version || p.version || '1.0.0')}</button>`;
+          }
           return `
             <div class="prof-card">
-              <div class="row-between" style="align-items:flex-start">
-                <div>
+              <div class="row-between" style="align-items:flex-start;gap:8px">
+                <div style="min-width:0">
                   <div class="prof-name-row">
                     <span class="prof-name">${esc(p.name)}</span>
                     <code style="font-size:11px">${esc(p.slug)}</code>
+                    <span class="pill" style="font-size:10.5px">v${esc(p.version || '1.0.0')}</span>
                     <span class="pill ${mInfo.pill}" style="font-size:10.5px">${mInfo.label}</span>
                     ${p.needs_web ? '<span class="pill warn" style="font-size:10.5px">🌐 联动联网</span>' : ''}
                   </div>
                   <div class="prof-meta-row"><span>${esc(SKILL_CAT_LABEL[p.category] || p.category)}</span><span>推荐权重 ${p.priority}</span></div>
                 </div>
-                <button class="btn btn-sm ${has ? '' : 'btn-primary'}" type="button" onclick="installPresetSkill('${esc(p.slug)}', this)">${has ? '已入脑 · 重装' : '+ 一键安装蒸馏'}</button>
+                ${actionBtn}
               </div>
               <div class="prof-headline">${esc(p.description)}</div>
               <div style="font-size:12px;color:var(--text-muted)"><strong>适用场景：</strong>${esc(p.use_when)}</div>
               <div class="prof-chip-row">${String(p.trigger_keywords || '').split(/[,，、]+/).filter(Boolean).map((k) => `<span class="prof-chip">${esc(k.trim())}</span>`).join('')}</div>
             </div>`;
         }).join('')}
-      </div>`;
+      </div>` : '<div class="card"><div class="empty">当前筛选条件下没有匹配的精选 Skill，换个关键词或点「全部」看看～</div></div>'}`;
   } else {
     const rows = learned.map((sk) => `
       <tr>
@@ -6017,12 +6101,83 @@ function renderSkillBrain() {
   root.innerHTML = `
     ${brainCardHtml}
     <div class="tabs">
-      <button class="tab ${state.skillBrainTab === 'installed' ? 'active' : ''}" type="button" onclick="state.skillBrainTab='installed';renderSkillBrain()">已装 Skill 包 (${skills.length})</button>
+      <button class="tab ${state.skillBrainTab === 'installed' ? 'active' : ''}" type="button" onclick="state.skillBrainTab='installed';renderSkillBrain()">已装 Skill 包 (${skills.length}${updatableCnt > 0 ? ` · ⬆️${updatableCnt}` : ''})</button>
       <button class="tab ${state.skillBrainTab === 'presets' ? 'active' : ''}" type="button" onclick="state.skillBrainTab='presets';renderSkillBrain()">精选 Skill 商店 (${presets.length})</button>
       <button class="tab ${state.skillBrainTab === 'learned' ? 'active' : ''}" type="button" onclick="state.skillBrainTab='learned';renderSkillBrain()">群聊口语指令 (${learned.length})</button>
     </div>
     ${tabBody}
   `;
+}
+
+async function checkAllSkillUpdates(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '检测更新中…'; }
+  try {
+    const res = await req('POST', '/api/skill-brain/check-updates', { check_remote: true });
+    applySkillBrainSnapshot(res);
+    const map = {};
+    (res.items || []).forEach((it) => { map[String(it.skill_id)] = it; });
+    state.skillRemoteUpdates = map;
+    if ((res.updatable || 0) > 0) {
+      toast(`发现 ${res.updatable} 个 Skill 有新版本，可点击「一键升级全部」或逐个升级！`);
+    } else {
+      toast(`已检查 ${res.total || 0} 个 Skill，当前全部为最新版本！`);
+    }
+    renderSkillBrain();
+  } catch (err) {
+    toast(err.message, 'err');
+    if (btn) { btn.disabled = false; btn.innerHTML = `${ICONS.refresh}<span>检查更新</span>`; }
+  }
+}
+
+async function upgradeAllInstalledSkills(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '批量升级重蒸馏中…'; }
+  try {
+    const res = await req('POST', '/api/skill-brain/upgrade-all', { force: false });
+    applySkillBrainSnapshot(res);
+    state.skillRemoteUpdates = {};
+    if ((res.upgraded_count || 0) > 0) {
+      toast(`已成功升级 ${res.upgraded_count} 个 Skill 并重新融合柴柴大脑！`);
+    } else {
+      toast(`已检查全部 ${res.total || 0} 个 Skill，均为最新版本无需升级`);
+    }
+    renderSkillBrain();
+  } catch (err) {
+    toast(err.message, 'err');
+    if (btn) { btn.disabled = false; btn.innerHTML = `${ICONS.upload}<span>一键升级全部</span>`; }
+  }
+}
+
+async function upgradeSingleInstalledSkill(id, force, btn) {
+  const prevHtml = btn ? btn.innerHTML : '';
+  if (btn) { btn.disabled = true; btn.textContent = '升级蒸馏中…'; }
+  try {
+    const res = await req('POST', `/api/skill-brain/skills/${id}/upgrade`, { force: !!force });
+    applySkillBrainSnapshot(res);
+    if (state.skillRemoteUpdates) delete state.skillRemoteUpdates[String(id)];
+    if (res.upgraded) {
+      toast(`Skill「${res.skill?.name || ''}」已升级：v${res.old_version} → v${res.new_version}，并同步柴柴大脑！`);
+    } else {
+      toast(`「${res.skill?.name || ''}」${res.message || '已是最新版本'}`);
+    }
+    renderSkillBrain();
+  } catch (err) {
+    toast(err.message, 'err');
+    if (btn) { btn.disabled = false; btn.innerHTML = prevHtml || '⬆️ 检查升级'; }
+  }
+}
+
+async function installPresetBatch(slugs, btn) {
+  if (!Array.isArray(slugs) || !slugs.length) return;
+  if (btn) { btn.disabled = true; btn.textContent = `批量安装蒸馏中 (${slugs.length})…`; }
+  try {
+    const res = await req('POST', '/api/skill-brain/install/presets-batch', { slugs, scope_chat_id: 0 });
+    applySkillBrainSnapshot(res);
+    toast(`已批量装入并融合 ${res.installed_count || 0} 套精选 Skill 到柴柴大脑！`);
+    renderSkillBrain();
+  } catch (err) {
+    toast(err.message, 'err');
+    if (btn) { btn.disabled = false; btn.textContent = '⚡ 一键装推荐 4 件套'; }
+  }
 }
 
 async function installSkillFromUrl(btn) {
@@ -6033,8 +6188,7 @@ async function installSkillFromUrl(btn) {
   if (btn) { btn.disabled = true; btn.textContent = '拉取并蒸馏学习中…'; }
   try {
     const res = await req('POST', '/api/skill-brain/install/url', { url, activation_mode: mode, scope_chat_id: scope });
-    state.skillBrainData.skills = res.skills || [];
-    state.skillBrainData.brain = res.brain || state.skillBrainData.brain;
+    applySkillBrainSnapshot(res);
     toast(`已学习并蒸馏「${res.skill?.name || '新技能'}」到柴柴大脑！`);
     renderSkillBrain();
   } catch (err) {
@@ -6047,9 +6201,8 @@ async function installPresetSkill(slug, btn) {
   if (btn) { btn.disabled = true; btn.textContent = '安装蒸馏中…'; }
   try {
     const res = await req('POST', '/api/skill-brain/install/preset', { slug, scope_chat_id: 0 });
-    state.skillBrainData.skills = res.skills || [];
-    state.skillBrainData.brain = res.brain || state.skillBrainData.brain;
-    toast(`精选 Skill「${res.skill?.name || slug}」已蒸馏入脑！`);
+    applySkillBrainSnapshot(res);
+    toast(`精选 Skill「${res.skill?.name || slug}」(v${res.skill?.source_version || '1.0.0'}) 已蒸馏入脑！`);
     renderSkillBrain();
   } catch (err) {
     toast(err.message, 'err');
@@ -6086,8 +6239,7 @@ function openInstallMarkdownSkillModal() {
       scope_chat_id: Number(f.scope_chat_id.value || 0),
       raw_content: raw,
     });
-    state.skillBrainData.skills = res.skills || [];
-    state.skillBrainData.brain = res.brain || state.skillBrainData.brain;
+    applySkillBrainSnapshot(res);
     toast(`已蒸馏「${res.skill?.name || 'Skill'}」进柴柴大脑！`);
     renderSkillBrain();
   });
@@ -6130,8 +6282,7 @@ function openEditInstalledSkillModal(s) {
       anti_patterns: f.anti_patterns.value.trim(),
       needs_web: f.needs_web.checked,
     });
-    state.skillBrainData.skills = res.skills || [];
-    state.skillBrainData.brain = res.brain || state.skillBrainData.brain;
+    applySkillBrainSnapshot(res);
     toast('Skill 已更新并重新融合大脑');
     renderSkillBrain();
   });
@@ -6175,8 +6326,7 @@ async function execRunSkill(id, btn) {
 async function toggleInstalledSkill(id, enabled) {
   try {
     const res = await req('PUT', `/api/skill-brain/skills/${id}`, { enabled: !!enabled });
-    state.skillBrainData.skills = res.skills || [];
-    state.skillBrainData.brain = res.brain || state.skillBrainData.brain;
+    applySkillBrainSnapshot(res);
     toast(enabled ? '已启用并同步大脑' : '已停用并刷新大脑');
     renderSkillBrain();
   } catch (err) { toast(err.message, 'err'); }
@@ -6186,8 +6336,7 @@ async function redistillInstalledSkill(id, syncUrl, btn) {
   if (btn) { btn.disabled = true; btn.textContent = '蒸馏中…'; }
   try {
     const res = await req('POST', `/api/skill-brain/skills/${id}/distill`, { sync_url: !!syncUrl });
-    state.skillBrainData.skills = res.skills || [];
-    state.skillBrainData.brain = res.brain || state.skillBrainData.brain;
+    applySkillBrainSnapshot(res);
     toast(`已完成重蒸馏（v${res.skill?.distilled_version || 1}）并融合到大脑！`);
     renderSkillBrain();
   } catch (err) {
@@ -6200,8 +6349,7 @@ async function deleteInstalledSkill(id, name) {
   if (!confirm(`确定卸载 Skill「${name}」并从柴柴大脑中移除吗？`)) return;
   try {
     const res = await req('DELETE', `/api/skill-brain/skills/${id}`);
-    state.skillBrainData.skills = res.skills || [];
-    state.skillBrainData.brain = res.brain || state.skillBrainData.brain;
+    applySkillBrainSnapshot(res);
     toast(`已卸载「${name}」并刷新大脑`);
     renderSkillBrain();
   } catch (err) { toast(err.message, 'err'); }
@@ -6218,6 +6366,30 @@ async function triggerDistillBrain(btn) {
     toast(err.message, 'err');
   } finally {
     if (btn) { btn.disabled = false; btn.innerHTML = `${ICONS.spark}<span>全脑融合蒸馏</span>`; }
+  }
+}
+
+async function runWebSearchLiveTest(btn) {
+  const q = (document.getElementById('web-test-q')?.value || '').trim();
+  if (!q) return toast('请先输入测试关键词或软件名', 'err');
+  const out = document.getElementById('web-test-out');
+  if (btn) { btn.disabled = true; btn.textContent = '并发检索中…'; }
+  try {
+    const res = await req('POST', '/api/web-search/test', { query: q, deep_read: false });
+    if (out) {
+      out.style.display = 'block';
+      const rows = (res.results || []).map((r, i) => `
+        <div style="padding:6px 8px;border-radius:8px;border:1px solid var(--border);margin-top:6px;background:var(--bg-card)">
+          <div><strong>${i + 1}. ${esc(r.title)}</strong> <span class="pill" style="font-size:10.5px">${esc(r.source || 'web')}</span></div>
+          <div style="color:var(--text-muted);margin-top:2px">${esc(r.snippet || '')}</div>
+          <div style="margin-top:2px"><a href="${esc(r.url)}" target="_blank" rel="noopener" style="font-size:11px">${esc(r.url)}</a></div>
+        </div>`).join('');
+      out.innerHTML = `<div style="color:var(--text-dim)">引擎：<code>${esc(res.provider)}</code> · 耗时 <code>${res.elapsed_ms}ms</code> · 命中 <strong>${(res.results || []).length}</strong> 条 · 正文直读 ${(res.pages || []).length} 篇</div>${rows || '<div class="empty" style="padding:10px">未命中高相关结果</div>'}`;
+    }
+  } catch (err) {
+    toast(err.message, 'err');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '立即实测搜索'; }
   }
 }
 

@@ -618,6 +618,9 @@ class Storage:
                     scope_chat_id INTEGER NOT NULL DEFAULT 0,
                     source_type TEXT NOT NULL DEFAULT 'markdown',
                     source_url TEXT NOT NULL DEFAULT '',
+                    source_version TEXT NOT NULL DEFAULT '1.0.0',
+                    content_hash TEXT NOT NULL DEFAULT '',
+                    last_checked_at REAL NOT NULL DEFAULT 0,
                     raw_content TEXT NOT NULL DEFAULT '',
                     distilled_summary TEXT NOT NULL DEFAULT '',
                     distilled_playbook TEXT NOT NULL DEFAULT '',
@@ -649,6 +652,15 @@ class Storage:
                 );
                 """
             )
+            # 无损扩展 installed_skills 版本与指纹列（支持 Skill 检查更新与一键升级）
+            sk_cols = {r[1] for r in c.execute("PRAGMA table_info(installed_skills)").fetchall()}
+            for col_name, col_def in {
+                "source_version": "TEXT NOT NULL DEFAULT '1.0.0'",
+                "content_hash": "TEXT NOT NULL DEFAULT ''",
+                "last_checked_at": "REAL NOT NULL DEFAULT 0",
+            }.items():
+                if col_name not in sk_cols:
+                    c.execute(f"ALTER TABLE installed_skills ADD COLUMN {col_name} {col_def}")
             # 无损扩展 chat_settings 列（单群精细管理 + 群定位模式 + 真人群友主动搭腔活跃度）
             cols = {r[1] for r in c.execute("PRAGMA table_info(chat_settings)").fetchall()}
             had_group_mode = "group_mode" in cols
@@ -6470,6 +6482,9 @@ class Storage:
         scope_cid = int(data.get("scope_chat_id") or 0)
         source_type = str(data.get("source_type") or "markdown").strip()[:24]
         source_url = str(data.get("source_url") or "").strip()[:500]
+        source_version = str(data.get("source_version") or "").strip()[:32]
+        content_hash = str(data.get("content_hash") or "").strip()[:64]
+        last_checked_at = float(data.get("last_checked_at") or 0.0)
         raw_content = str(data.get("raw_content") or "")[:32000]
         distilled_summary = str(data.get("distilled_summary") or "").strip()[:200]
         distilled_playbook = str(data.get("distilled_playbook") or "").strip()[:1200]
@@ -6495,32 +6510,40 @@ class Storage:
                 tid = int(existing["id"])
                 new_ver = int(existing["distilled_version"] or 1) + (1 if bump_ver else 0)
                 eff_raw = raw_content if raw_content else str(existing["raw_content"] or "")
+                eff_sver = source_version or str(existing["source_version"] or "1.0.0")
+                eff_hash = content_hash or str(existing["content_hash"] or "")
+                eff_chk = last_checked_at if last_checked_at > 0 else float(existing["last_checked_at"] or 0.0)
                 c.execute(
                     """UPDATE installed_skills
                        SET slug=?, name=?, description=?, category=?, activation_mode=?, scope_chat_id=?,
-                           source_type=?, source_url=?, raw_content=?, distilled_summary=?, distilled_playbook=?,
+                           source_type=?, source_url=?, source_version=?, content_hash=?, last_checked_at=?,
+                           raw_content=?, distilled_summary=?, distilled_playbook=?,
                            anti_patterns=?, trigger_keywords=?, use_when=?, needs_web=?, priority=?, enabled=?,
                            distilled_version=?, updated_at=?
                        WHERE id=?""",
                     (
                         slug, name, description, category, mode, scope_cid,
-                        source_type, source_url, eff_raw, distilled_summary, distilled_playbook,
+                        source_type, source_url, eff_sver, eff_hash, eff_chk,
+                        eff_raw, distilled_summary, distilled_playbook,
                         anti_patterns, trigger_keywords, use_when, needs_web, priority, enabled,
                         new_ver, now, tid,
                     ),
                 )
             else:
+                eff_sver = source_version or "1.0.0"
                 cur = c.execute(
                     """INSERT INTO installed_skills(
                            slug, name, description, category, activation_mode, scope_chat_id,
-                           source_type, source_url, raw_content, distilled_summary, distilled_playbook,
+                           source_type, source_url, source_version, content_hash, last_checked_at,
+                           raw_content, distilled_summary, distilled_playbook,
                            anti_patterns, trigger_keywords, use_when, needs_web, priority, enabled,
                            distilled_version, use_count, last_used_at, creator_id, creator_name,
                            created_at, updated_at
-                       ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,0,?,?,?,?)""",
+                       ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,1,0,0,?,?,?,?)""",
                     (
                         slug, name, description, category, mode, scope_cid,
-                        source_type, source_url, raw_content, distilled_summary, distilled_playbook,
+                        source_type, source_url, eff_sver, content_hash, last_checked_at or now,
+                        raw_content, distilled_summary, distilled_playbook,
                         anti_patterns, trigger_keywords, use_when, needs_web, priority, enabled,
                         creator_id, creator_name, now, now,
                     ),
@@ -6528,6 +6551,10 @@ class Storage:
                 tid = int(cur.lastrowid)
             row = c.execute("SELECT * FROM installed_skills WHERE id=?", (tid,)).fetchone()
             return self._row_to_installed_skill(row)
+
+    def mark_installed_skill_checked(self, skill_id: int) -> None:
+        with self.connect() as c:
+            c.execute("UPDATE installed_skills SET last_checked_at=? WHERE id=?", (time.time(), int(skill_id)))
 
     def list_installed_skills(
         self,

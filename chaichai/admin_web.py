@@ -28,7 +28,9 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from .recap_engine import tg_message_link
 from .image_gen import ImageGenError, STYLE_PRESETS
 from .llm import LLMError, fetch_available_models
+from .skill_brain import annotate_skill_update_status, validate_skill_safety
 from .skill_learner import auto_derive_skill_meta, normalize_trigger, validate_learned_skill
+from .web_search import analyze_search_query
 
 log = logging.getLogger("chaichai.admin")
 
@@ -535,6 +537,27 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True, "imported": counts})
             return
 
+        if method == "POST" and path == "/api/web-search/test":
+            body = self._read_json_body()
+            q = str(body.get("query") or "").strip()
+            if not q:
+                raise ValueError("请输入要测试的搜索关键词或软件名")
+            t0 = time.time()
+            results, pages = bot.web.smart_search(q, deep_read=bool(body.get("deep_read", False)))
+            elapsed_ms = int((time.time() - t0) * 1000)
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "provider": bot.web.active_provider,
+                    "elapsed_ms": elapsed_ms,
+                    "analysis": analyze_search_query(q),
+                    "results": [{"title": r.title, "url": r.url, "snippet": r.snippet, "source": r.source} for r in results],
+                    "pages": [{"title": p.title, "url": p.url, "content": p.content[:600]} for p in pages],
+                },
+            )
+            return
+
         # ── 3. Personas ──────────────────────────────────────
         if method == "GET" and path == "/api/personas":
             self._send_json(200, {"ok": True, "personas": bot.runtime.list_personas()})
@@ -918,14 +941,28 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
-        # ── Skill Brain (SKILL.md 安装、管理、学习调用与全脑融合蒸馏) ──
+        # ── Skill Brain (SKILL.md 安装、升级、管理、学习调用与全脑融合蒸馏) ──
+        def _skill_brain_snapshot() -> tuple[list[dict[str, Any]], list[dict[str, Any]], int]:
+            raw_skills = bot.storage.list_installed_skills(chat_id=None, enabled_only=False, include_raw=False)
+            annotated = [annotate_skill_update_status(s) for s in raw_skills]
+            by_slug: dict[str, dict[str, Any]] = {}
+            for s in annotated:
+                k = str(s.get("slug") or "").lower()
+                if k not in by_slug or int(s.get("scope_chat_id") or 0) == 0:
+                    by_slug[k] = s
+            presets_out = bot.skill_brain.list_presets()
+            for p in presets_out:
+                cur = by_slug.get(str(p.get("slug") or "").lower())
+                p["installed"] = cur is not None
+                p["installed_id"] = int(cur["id"]) if cur else 0
+                p["installed_version"] = str(cur.get("source_version") or "") if cur else ""
+                p["update_available"] = bool(cur and cur.get("update_available"))
+            upd_cnt = sum(1 for s in annotated if s.get("update_available"))
+            return annotated, presets_out, upd_cnt
+
         if method == "GET" and path == "/api/skill-brain/overview":
-            skills = bot.storage.list_installed_skills(chat_id=None, enabled_only=False, include_raw=False)
+            skills, presets, updatable_count = _skill_brain_snapshot()
             brain = bot.storage.get_skill_brain_state(0)
-            presets = bot.skill_brain.list_presets()
-            installed_slugs = {str(s.get("slug") or "").lower() for s in skills}
-            for p in presets:
-                p["installed"] = p["slug"].lower() in installed_slugs
             learned = bot.storage.list_learned_commands(chat_id=None, enabled_only=False)
             groups = bot.storage.list_chat_settings()
             self._send_json(
@@ -935,10 +972,32 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
                     "skills": skills,
                     "brain": brain,
                     "presets": presets,
+                    "updatable_count": updatable_count,
                     "learned_skills": learned,
                     "groups": groups,
                 },
             )
+            return
+
+        if method == "POST" and path == "/api/skill-brain/check-updates":
+            body = self._read_json_body()
+            check_remote = bool(body.get("check_remote", True))
+            report = bot.skill_brain.check_all_updates(check_remote=check_remote)
+            skills, presets, updatable_count = _skill_brain_snapshot()
+            report["skills"] = skills
+            report["presets"] = presets
+            report["updatable_count"] = max(updatable_count, int(report.get("updatable") or 0))
+            self._send_json(200, report)
+            return
+
+        if method == "POST" and path == "/api/skill-brain/upgrade-all":
+            body = self._read_json_body()
+            res = bot.skill_brain.upgrade_all_skills(force=bool(body.get("force", False)))
+            skills, presets, updatable_count = _skill_brain_snapshot()
+            res["skills"] = skills
+            res["presets"] = presets
+            res["updatable_count"] = updatable_count
+            self._send_json(200, res)
             return
 
         if method == "POST" and path == "/api/skill-brain/install/url":
@@ -953,7 +1012,10 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
                 scope_chat_id=int(body.get("scope_chat_id") or 0),
                 creator_name="管理员",
             )
-            res["skills"] = bot.storage.list_installed_skills(chat_id=None, enabled_only=False)
+            skills, presets, updatable_count = _skill_brain_snapshot()
+            res["skills"] = skills
+            res["presets"] = presets
+            res["updatable_count"] = updatable_count
             self._send_json(200, res)
             return
 
@@ -972,7 +1034,10 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
                 source_type="markdown",
                 creator_name="管理员",
             )
-            res["skills"] = bot.storage.list_installed_skills(chat_id=None, enabled_only=False)
+            skills, presets, updatable_count = _skill_brain_snapshot()
+            res["skills"] = skills
+            res["presets"] = presets
+            res["updatable_count"] = updatable_count
             self._send_json(200, res)
             return
 
@@ -984,8 +1049,45 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
                 scope_chat_id=int(body.get("scope_chat_id") or 0),
                 creator_name="管理员",
             )
-            res["skills"] = bot.storage.list_installed_skills(chat_id=None, enabled_only=False)
+            skills, presets, updatable_count = _skill_brain_snapshot()
+            res["skills"] = skills
+            res["presets"] = presets
+            res["updatable_count"] = updatable_count
             self._send_json(200, res)
+            return
+
+        if method == "POST" and path == "/api/skill-brain/install/presets-batch":
+            body = self._read_json_body()
+            slugs = body.get("slugs") or []
+            if not isinstance(slugs, list) or not slugs:
+                raise ValueError("请指定至少一个要安装的精选 Skill slug")
+            scope_cid = int(body.get("scope_chat_id") or 0)
+            installed_names: list[str] = []
+            failed_items: list[dict[str, str]] = []
+            for raw_slug in slugs[:24]:
+                sl = str(raw_slug or "").strip()
+                if not sl:
+                    continue
+                try:
+                    r = bot.skill_brain.install_preset(sl, scope_chat_id=scope_cid, creator_name="管理员", auto_distill_brain=False)
+                    installed_names.append(str(r["skill"]["name"]))
+                except Exception as exc:
+                    failed_items.append({"slug": sl, "error": str(exc)})
+            brain = bot.skill_brain.distill_brain(scope_chat_id=scope_cid) if installed_names else bot.storage.get_skill_brain_state(0)
+            skills, presets, updatable_count = _skill_brain_snapshot()
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "installed_count": len(installed_names),
+                    "installed_names": installed_names,
+                    "failed": failed_items,
+                    "brain": brain,
+                    "skills": skills,
+                    "presets": presets,
+                    "updatable_count": updatable_count,
+                },
+            )
             return
 
         if method == "POST" and path == "/api/skill-brain/distill-brain":
@@ -995,14 +1097,25 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True, "brain": brain})
             return
 
-        m_sb_act = re.fullmatch(r"/api/skill-brain/skills/(\d+)/(distill|run)", path)
+        m_sb_act = re.fullmatch(r"/api/skill-brain/skills/(\d+)/(distill|run|upgrade)", path)
         if m_sb_act and method == "POST":
             sid = int(m_sb_act.group(1))
             act = m_sb_act.group(2)
             body = self._read_json_body()
+            if act == "upgrade":
+                res = bot.skill_brain.upgrade_skill(sid, force=bool(body.get("force", False)))
+                skills, presets, updatable_count = _skill_brain_snapshot()
+                res["skills"] = skills
+                res["presets"] = presets
+                res["updatable_count"] = updatable_count
+                self._send_json(200, res)
+                return
             if act == "distill":
                 res = bot.skill_brain.redistill_skill(sid, sync_url=bool(body.get("sync_url", False)))
-                res["skills"] = bot.storage.list_installed_skills(chat_id=None, enabled_only=False)
+                skills, presets, updatable_count = _skill_brain_snapshot()
+                res["skills"] = skills
+                res["presets"] = presets
+                res["updatable_count"] = updatable_count
                 self._send_json(200, res)
                 return
             sk = bot.storage.get_installed_skill(sid)
@@ -1018,7 +1131,10 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
                 persona_prompt=str((persona or {}).get("tone_prompt") or ""),
                 speaker_name="管理员试跑",
             )
-            res["skills"] = bot.storage.list_installed_skills(chat_id=None, enabled_only=False)
+            skills, presets, updatable_count = _skill_brain_snapshot()
+            res["skills"] = skills
+            res["presets"] = presets
+            res["updatable_count"] = updatable_count
             self._send_json(200, res)
             return
 
@@ -1030,14 +1146,13 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
                 if not sk:
                     self._send_json(404, {"ok": False, "error": "Skill 不存在"})
                     return
-                self._send_json(200, {"ok": True, "skill": sk})
+                self._send_json(200, {"ok": True, "skill": annotate_skill_update_status(sk)})
                 return
             if method == "PUT":
                 cur = bot.storage.get_installed_skill(sid)
                 if not cur:
                     raise ValueError("Skill 不存在")
                 body = self._read_json_body()
-                from .skill_brain import validate_skill_safety
                 merged = dict(cur)
                 for k in (
                     "name", "description", "category", "activation_mode", "scope_chat_id",
@@ -1052,25 +1167,31 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
                 merged["id"] = sid
                 saved = bot.storage.upsert_installed_skill(merged)
                 brain = bot.skill_brain.distill_brain(scope_chat_id=0)
+                skills, presets, updatable_count = _skill_brain_snapshot()
                 self._send_json(
                     200,
                     {
                         "ok": True,
-                        "skill": saved,
+                        "skill": annotate_skill_update_status(saved),
                         "brain": brain,
-                        "skills": bot.storage.list_installed_skills(chat_id=None, enabled_only=False),
+                        "skills": skills,
+                        "presets": presets,
+                        "updatable_count": updatable_count,
                     },
                 )
                 return
             if method == "DELETE":
                 ok = bot.storage.delete_installed_skill(sid)
                 brain = bot.skill_brain.distill_brain(scope_chat_id=0)
+                skills, presets, updatable_count = _skill_brain_snapshot()
                 self._send_json(
                     200,
                     {
                         "ok": ok,
                         "brain": brain,
-                        "skills": bot.storage.list_installed_skills(chat_id=None, enabled_only=False),
+                        "skills": skills,
+                        "presets": presets,
+                        "updatable_count": updatable_count,
                     },
                 )
                 return

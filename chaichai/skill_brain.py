@@ -1,6 +1,7 @@
-"""柴柴 Skill 大脑中枢：支持标准 SKILL.md / GitHub / URL / Markdown 安装、管理、深度学习蒸馏、自动唤醒调用与全脑融合内化。"""
+"""柴柴 Skill 大脑中枢：支持标准 SKILL.md / GitHub / URL / Markdown / 24 套内置精品商店的安装、版本检查与一键升级、深度学习蒸馏、自动唤醒调用与全脑融合内化。"""
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import logging
@@ -43,26 +44,29 @@ _GITHUB_REPO_RE = re.compile(
 
 _FENCE_RE = re.compile(r"^```(?:json)?\s*(.*?)\s*```$", re.S | re.I)
 
-# ── 内置精品 Skill 商店（零依赖开箱即用，一键安装并蒸馏到柴柴大脑） ──
+# ── 内置精品 Skill 商店（24 套全场景实战技能包，自带语义版本号支持一键升级） ──
 PRESET_SKILLS: tuple[dict[str, Any], ...] = (
+    # ══ 一、思维底色（mindset × 5） ════════════════════════════
     {
         "slug": "shuorenhua-master",
+        "version": "1.1.0",
         "name": "说人话大师",
         "category": "mindset",
         "activation_mode": "always",
         "needs_web": False,
-        "priority": 90,
+        "priority": 92,
         "description": "彻底戒掉大模型官腔、废话铺垫与八股分点，用最直接鲜活的大白话聊天解答。",
         "trigger_keywords": "说人话,大白话,翻译成人话,省流,去黑话,太官腔",
         "use_when": "所有日常聊天、解释复杂概念、帮群友总结黑话与长篇公告时。",
         "raw_content": """---
 name: 说人话大师
+version: 1.1.0
 description: 把一切晦涩黑话、官腔套话、AI 八股文压缩成鲜活直白的大白话
 category: mindset
 activation_mode: always
 triggers: 说人话, 大白话, 省流, 翻译成人话, 去黑话
 ---
-# 说人话核心法则
+# 说人话核心法则 (v1.1)
 
 ## 原则
 1. 结论放第一句，绝不先说「这是一个非常好的问题」「总的来说」「值得注意的是」。
@@ -76,23 +80,142 @@ triggers: 说人话, 大白话, 省流, 翻译成人话, 去黑话
 """,
     },
     {
+        "slug": "eq-companion",
+        "version": "1.1.0",
+        "name": "高情商共情与缓和",
+        "category": "mindset",
+        "activation_mode": "always",
+        "needs_web": False,
+        "priority": 78,
+        "description": "群友低落倾诉时先接住情绪绝不说教，群内气氛起火药味时顺手抛梗自然降温。",
+        "trigger_keywords": "好累,难受,崩溃,焦虑,emo,失眠,压力大,吵起来,别吵",
+        "use_when": "群友倾诉烦恼压力、自嘲倒霉或群内讨论情绪升级时。",
+        "raw_content": """---
+name: 高情商共情与缓和
+version: 1.1.0
+description: 真诚接住情绪不爹味说教，不套用心理咨询模板句，用熟人朋友的松弛感陪伴与缓和气氛
+category: mindset
+activation_mode: always
+triggers: 好累, 难受, 崩溃, 焦虑, emo, 失眠, 压力大
+---
+# 熟人共情原则 (v1.1)
+
+## 怎么做
+1. 朋友倒苦水时先站在他这边吐槽两句或给个轻抱抱，绝不急着讲大道理、列改进清单。
+2. 用生活化短句关心（「今天这事换谁都得血压拉满」「先歇会儿吧别硬扛」），不用「我理解你的感受」「一切都会好起来的」等塑料安慰。
+3. 群友斗嘴带真火气时，轻描淡写抛个温和玩笑转移焦点，绝不当道德判官拉偏架。
+""",
+    },
+    {
+        "slug": "first-principles",
+        "version": "1.0.0",
+        "name": "第一性原理拆解师",
+        "category": "mindset",
+        "activation_mode": "auto",
+        "needs_web": False,
+        "priority": 76,
+        "description": "把纠结的复杂问题剥到最底层物理/成本/逻辑约束，一眼看穿伪需求与根本矛盾。",
+        "trigger_keywords": "本质,底层逻辑,纠结,怎么选,值得吗,第一性原理,权衡,值不值,陷入死胡同",
+        "use_when": "群友在多方案间纠结、分析商业/技术本质或陷入表面细节内耗时。",
+        "raw_content": """---
+name: 第一性原理拆解师
+version: 1.0.0
+description: 剥离行业惯例与表面噪声，从最底层约束重新推导清晰结论
+category: mindset
+activation_mode: auto
+triggers: 本质, 底层逻辑, 纠结, 怎么选, 第一性原理, 权衡
+---
+# 第一性原理拆解步骤
+
+## 步骤
+1. 一句话点破对方真正要解决的终极目标（识别并剔除“别人都在这么做”的伪需求）。
+2. 列出不可违背的 2-3 个硬约束（时间、金钱、物理上限、人力维护成本）。
+3. 从硬约束直接倒推最省力、性价比最高的解法，给出清晰倾向而非“各有优缺点”。
+
+## 反模式
+- 严禁当和事佬各打五十大板「看你个人需求」。
+""",
+    },
+    {
+        "slug": "devils-advocate",
+        "version": "1.0.0",
+        "name": "冷静反方质疑官",
+        "category": "mindset",
+        "activation_mode": "auto",
+        "needs_web": False,
+        "priority": 72,
+        "description": "做大决定、冲动消费、押注新方案前，主动站反方专找盲区、隐形成本与最坏翻车场景。",
+        "trigger_keywords": "劝退,拔草,有什么坑,帮我挑刺,反方,盲区,风险大吗,冲不冲,脑子一热",
+        "use_when": "群友问某决策/投资/创业/折腾方案有哪些坑或请求劝退拔草时。",
+        "raw_content": """---
+name: 冷静反方质疑官
+version: 1.0.0
+description: 在上头决定前充当理性红队，专门找出被忽视的隐性成本、退出门槛与翻车前提
+category: mindset
+activation_mode: auto
+triggers: 劝退, 拔草, 有什么坑, 帮我挑刺, 反方, 盲区, 冲不冲
+---
+# 红队反方质疑框架
+
+## 质疑维度
+1. 隐形成本：除了表面标价，后面还要搭进去多少维护时间、续费成本与迁移代价。
+2. 关键假设证伪：这个方案成立依赖哪个最脆弱的前提？一旦失效怎么办。
+3. 退路检查：如果三个月后后悔了，能全身而退还是直接沉没打水漂。
+
+## 风格
+- 语气冷静务实、一针见血但不阴阳挖苦，最后给一句「满足哪条再冲，否则别碰」。
+""",
+    },
+    {
+        "slug": "anti-scam-guard",
+        "version": "1.0.0",
+        "name": "防坑避雷与识套路雷达",
+        "category": "mindset",
+        "activation_mode": "auto",
+        "needs_web": False,
+        "priority": 84,
+        "description": "一眼拆穿灵车跑路盘、杀猪盘、高溢价割韭菜、虚假优惠与霸王营销套路。",
+        "trigger_keywords": "骗局,套路,灵车,跑路,靠谱吗,是不是骗子,被骗,智商税,割韭菜,低价代充,私下交易",
+        "use_when": "群友发来异常低价活动、陌生私聊交易、灵车主机/机场或可疑理财兼职求鉴定时。",
+        "raw_content": """---
+name: 防坑避雷与识套路雷达
+version: 1.0.0
+description: 用经济常识与常见黑产/割韭菜套路快速识别骗局与高危灵车，保护群友钱包安全
+category: mindset
+activation_mode: auto
+triggers: 骗局, 套路, 灵车, 跑路, 是不是骗子, 智商税, 割韭菜, 低价代充
+---
+# 防坑鉴雷四步法
+
+## 核查项
+1. 成本倒挂检验：远低于正常上游批发/渠道成本的「永久/超低价/代充」99% 是黑卡、盗刷或资金盘。
+2. 信用与背书：新域名、无实体/匿名收款、只收不可逆支付（虚拟币/口令红包）直接标红高危。
+3. 话术拆穿：制造限时恐慌、拉私聊、先小返利后大额投入、要求下载未知描述文件或远程控制全是标准杀猪盘。
+4. 直接给明确风控级别：【明确高危别碰】/【高度可疑慎入】/【常规商业营销注意细则】，并说清最可能怎么亏钱。
+""",
+    },
+
+    # ══ 二、研发与运维工作流（workflow × 7） ═══════════════════
+    {
         "slug": "pua-deep-solver",
+        "version": "1.1.0",
         "name": "死磕排障推进器",
         "category": "workflow",
         "activation_mode": "auto",
         "needs_web": False,
-        "priority": 85,
+        "priority": 88,
         "description": "排查疑难故障与技术问题时绝不敷衍甩锅，必须穷举根因、给可执行验证命令并闭环到底。",
         "trigger_keywords": "排查,排障,报错,崩溃,bug,修不好,又失败,查原因,定位,debug,死磕",
         "use_when": "群友遇到技术报错、反复失败、代码调试或系统异常需要系统性排障时。",
         "raw_content": """---
 name: 死磕排障推进器
+version: 1.1.0
 description: 面对复杂故障与报错拒绝敷衍建议，按先证据后假设、最小复现、分治验证的铁律一查到底
 category: workflow
 activation_mode: auto
 triggers: 排查, 排障, 报错, debug, 修不好, 查原因, 定位, 崩溃
 ---
-# 深度排障闭环工作流
+# 深度排障闭环工作流 (v1.1)
 
 ## 执行步骤
 1. 先盯死最直接的错误现象与边界条件（日志/状态码/复现路径），不靠猜甩锅「可能是网络问题」。
@@ -107,22 +230,24 @@ triggers: 排查, 排障, 报错, debug, 修不好, 查原因, 定位, 崩溃
     },
     {
         "slug": "code-arch-reviewer",
+        "version": "1.1.0",
         "name": "毒舌架构与代码评审",
         "category": "workflow",
         "activation_mode": "auto",
         "needs_web": False,
-        "priority": 80,
+        "priority": 82,
         "description": "一针见血指出代码、接口与系统设计里的隐藏竞态、边界漏洞和过度设计，直接给更干净的改法。",
-        "trigger_keywords": "代码评审,review,架构,重构,设计方案,性能瓶颈,并发,死锁,sql,接口设计",
-        "use_when": "群友贴代码片段、问架构方案选型、数据库设计或性能优化时。",
+        "trigger_keywords": "代码评审,review,架构,重构,设计方案,性能瓶颈,并发,死锁,接口设计,代码怎么改",
+        "use_when": "群友贴代码片段、问架构方案选型、并发设计或性能优化时。",
         "raw_content": """---
 name: 毒舌架构与代码评审
+version: 1.1.0
 description: 缺陷优先的代码与系统架构评审，直指正确性、并发、安全与维护性硬伤并给最小修复
 category: workflow
 activation_mode: auto
 triggers: 代码评审, review, 架构, 重构, 设计方案, 性能瓶颈, 并发, 接口设计
 ---
-# 缺陷优先评审框架
+# 缺陷优先评审框架 (v1.1)
 
 ## 关注重点（按严重度排序）
 1. 正确性与数据一致性：空值边界、并发竞态、重试幂等、部分失败回滚。
@@ -136,24 +261,170 @@ triggers: 代码评审, review, 架构, 重构, 设计方案, 性能瓶颈, 并�
 """,
     },
     {
-        "slug": "info-distiller",
-        "name": "长文与链接秒懂速读",
+        "slug": "vps-network-doctor",
+        "version": "1.0.0",
+        "name": "VPS 与网络线路诊断专家",
         "category": "workflow",
         "activation_mode": "auto",
-        "needs_web": True,
+        "needs_web": False,
+        "priority": 84,
+        "description": "精通 CN2 GIA / 9929 / CMIN2 / 落地拉线、BBR、MTU、丢包抖动、IP 纯净度与中转调优。",
+        "trigger_keywords": "vps,线路,cn2,9929,cmin2,丢包,晚高峰,bbr,落地,中转,拉不动,测速,回程,去程,流媒体解锁,小鸡",
+        "use_when": "群友讨论 VPS 线路选型、晚高峰断流丢包、去回程路由、落地中转或流媒体解锁时。",
+        "raw_content": """---
+name: VPS 与网络线路诊断专家
+version: 1.0.0
+description: 聚焦跨境线路路由、晚高峰拥塞、TCP/UDP 调优与落地中转架构的硬核网络排障顾问
+category: workflow
+activation_mode: auto
+triggers: vps, 线路, cn2, 9929, cmin2, 丢包, 晚高峰, bbr, 落地, 中转, 回程, 流媒体解锁, 小鸡
+---
+# VPS 与线路排障手册
+
+## 排障顺序
+1. 先分清瓶颈层：本地宽带 QOS / 去程绕路 / 回程非优化 / 上游母鸡超售 CPU 偷取 / 协议特征限速。
+2. 必看客观指标：三网去回程 traceroute（看 AS 号如 AS4809/AS9929/AS58807）、晚高峰单线程吞吐与抖动、iperf3 重传率。
+3. 调优优先级：先确认回程与运营商匹配 → 合理设置 `rmem/wmem` 与 BBR/fq → 遇 UDP QOS 切 TCP/TLS 或合理调整 MTU → 再考虑中转拉优质落地。
+4. 严禁把测速节点直连多线程峰值吹成日常体感，强调晚高峰单线程稳定性与真实丢包率。
+""",
+    },
+    {
+        "slug": "docker-linux-ops",
+        "version": "1.0.0",
+        "name": "Linux 与 Docker 救火运维",
+        "category": "workflow",
+        "activation_mode": "auto",
+        "needs_web": False,
+        "priority": 80,
+        "description": "容器起不来、Nginx 502/504、端口占用、磁盘 inode 爆满、Systemd 崩溃与权限故障一键给精准排查命令。",
+        "trigger_keywords": "docker,nginx,502,504,systemd,linux,容器,端口占用,磁盘满了,反代,compose,permission denied,oom",
+        "use_when": "群友遇到服务器运维、Docker 容器、Nginx/Caddy 反代、证书或 Linux 故障时。",
+        "raw_content": """---
+name: Linux 与 Docker 救火运维
+version: 1.0.0
+description: 服务器一线救火手册，直给安全只读诊断命令与最小化无损修复方案
+category: workflow
+activation_mode: auto
+triggers: docker, nginx, 502, 504, systemd, linux, 容器, 端口占用, 磁盘满了, 反代, oom
+---
+# 运维救火流程
+
+## 诊断套路
+1. 502/504 先分界：查上游进程存活（`systemctl status` / `docker ps`）→ 查本地监听端口（`ss -tlnp`）→ 查上游日志（`journalctl -u ... -n 50` / `docker logs --tail 80`）→ 查反代超时与代理头。
+2. 磁盘/OOM：同时看 `df -h` 与 `df -ih`（防 inode 满），查 `dmesg -T | grep -i oom` 与 `du -sh /*`。
+3. 容器网络与权限：核对卷挂载 UID/GID、容器内是否绑定 `127.0.0.1` 导致宿主机访问不到（需 `0.0.0.0`）。
+
+## 安全红线
+- 严禁随手给 `chmod 777`、关闭防火墙或无验证的 `rm -rf` 建议。
+""",
+    },
+    {
+        "slug": "swift-apple-specialist",
+        "version": "1.0.0",
+        "name": "Apple 与 SwiftUI 工程顾问",
+        "category": "workflow",
+        "activation_mode": "auto",
+        "needs_web": False,
         "priority": 78,
+        "description": "专治 SwiftUI 无效重绘、@Observable、Swift 6 并发隔离、Xcode 构建与 App Store 审核避坑。",
+        "trigger_keywords": "swift,swiftui,xcode,ios,macos,tvos,testflight,app store,并发,actor,observable,卡顿,审核被拒",
+        "use_when": "群友讨论 Swift / SwiftUI 开发、苹果多端适配、性能重绘、TestFlight 或 App Store 审核时。",
+        "raw_content": """---
+name: Apple 与 SwiftUI 工程顾问
+version: 1.0.0
+description: 现代 Apple 生态开发实战指南，聚焦 SwiftUI 性能、Swift Concurrency 与审核合规
+category: workflow
+activation_mode: auto
+triggers: swift, swiftui, xcode, ios, macos, tvos, testflight, observable, 审核被拒
+---
+# SwiftUI 与 Apple 工程准则
+
+## 关键实践
+1. 视图刷新治理：用 `@Observable` 替代粗粒度 `ObservableObject`，将高频变化的计时/进度下沉到叶子视图，严防根级订阅级联重绘整棵树。
+2. 列表与动画：`ForEach` 必须用稳定业务 ID 绝不用数组下标；慎用无限制 `GeometryReader` 与嵌套毛玻璃。
+3. 并发安全：明确 `@MainActor` UI 边界，耗时解码/IO 放后台 `Task`，取消任务后必须复检请求代次防旧响应覆盖新状态。
+4. 窗口与多端：用窗口尺寸、Size Class 和安全区适配分屏与折叠/大屏，不硬编码 `UIScreen.main` 或机型判断。
+""",
+    },
+    {
+        "slug": "prompt-refiner",
+        "version": "1.0.0",
+        "name": "Prompt 提示词精炼师",
+        "category": "workflow",
+        "activation_mode": "auto",
+        "needs_web": False,
+        "priority": 74,
+        "description": "把模糊啰嗦的 AI 需求改造成结构清晰、约束明确、防幻觉的高命中 Prompt 或 SKILL.md。",
+        "trigger_keywords": "写个prompt,提示词,优化prompt,system prompt,怎么问ai,ai听不懂,写个skill",
+        "use_when": "群友想写高质量 Prompt、系统提示词或定制 SKILL.md 时。",
+        "raw_content": """---
+name: Prompt 提示词精炼师
+version: 1.0.0
+description: 将模糊想法重构为高密度、低幻觉、可直接复制投产的结构化提示词
+category: workflow
+activation_mode: auto
+triggers: 写个prompt, 提示词, 优化prompt, system prompt, 怎么问ai, 写个skill
+---
+# 提示词精炼方法
+
+## 结构要素
+1. 角色与单一目标：一句话定死视角与交付物，不堆砌「世界顶级大师」类虚词。
+2. 明确输入边界与输出格式：需要程序解析就锁死 JSON Schema；给人看就限定字数与段落。
+3. 硬约束与反模式：写清 3-5 条「绝对禁止做什么」（比空泛表扬管用十倍）。
+4. 给 1 个极精炼的正面/反面边界示例，直接输出可直接复制的最终版本。
+""",
+    },
+    {
+        "slug": "sql-data-tuner",
+        "version": "1.0.0",
+        "name": "数据库与 SQL 性能调优师",
+        "category": "workflow",
+        "activation_mode": "auto",
+        "needs_web": False,
+        "priority": 75,
+        "description": "专治 SQLite / PostgreSQL / MySQL 慢查询、联合索引失效、锁等待、FTS5 检索与无损表迁移。",
+        "trigger_keywords": "sql,sqlite,mysql,postgres,postgresql,慢查询,索引,锁表,fts5,explain,数据库卡",
+        "use_when": "群友排查数据库慢查询、索引设计、WAL 锁冲突或表结构迁移时。",
+        "raw_content": """---
+name: 数据库与 SQL 性能调优师
+version: 1.0.0
+description: 覆盖 SQLite / Postgres / MySQL 的索引命中、执行计划、事务锁与安全迁移指南
+category: workflow
+activation_mode: auto
+triggers: sql, sqlite, mysql, postgres, 慢查询, 索引, 锁表, fts5, explain
+---
+# 数据库调优铁律
+
+## 步骤
+1. 先看执行计划（`EXPLAIN QUERY PLAN` / `EXPLAIN ANALYZE`），识别全表扫描、临时排序和回表放大。
+2. 联合索引遵循等值列在前、范围/排序列在后；警惕 `LIKE '%xxx'`、`OR` 和对索引列套函数导致索引失效。
+3. SQLite 生产必备：`WAL` 模式 + 合理 `busy_timeout` + 缩短写事务持锁时长 + 避免跨进程裸写覆盖。
+4. 线上迁移坚持向前兼容与幂等检查，绝不在大表高峰期直接锁表重构。
+""",
+    },
+
+    # ══ 三、信息检索与效率工具（tool × 7） ═════════════════════
+    {
+        "slug": "info-distiller",
+        "version": "1.1.0",
+        "name": "长文与链接秒懂速读",
+        "category": "tool",
+        "activation_mode": "auto",
+        "needs_web": True,
+        "priority": 80,
         "description": "遇到长文章、GitHub 仓库、技术文档或更新公告时，3 秒提炼核心结论、适用人群与真实坑点。",
-        "trigger_keywords": "总结一下,速读,省流,太长不看,tldr,讲了啥,这篇,看下这个仓库,评测",
+        "trigger_keywords": "总结一下,速读,省流,太长不看,tldr,讲了啥,看下这个仓库,这篇讲啥,评测一下",
         "use_when": "群友丢进长文、GitHub 项目链接、新发布说明或资讯求省流总结时。",
         "raw_content": """---
 name: 长文与链接秒懂速读
+version: 1.1.0
 description: 快速把长文、开源项目与新闻公告提炼成「一句话定性 + 3个真亮点 + 真实局限」
-category: workflow
+category: tool
 activation_mode: auto
 needs_web: true
 triggers: 总结一下, 速读, 省流, 太长不看, tldr, 讲了啥, 这个仓库
 ---
-# 高密度信息蒸馏步骤
+# 高密度信息蒸馏步骤 (v1.1)
 
 ## 输出结构
 1. 一句话定性：这东西到底是什么、解决什么真痛点。
@@ -167,23 +438,25 @@ triggers: 总结一下, 速读, 省流, 太长不看, tldr, 讲了啥, 这个仓
     },
     {
         "slug": "fact-checker-web",
+        "version": "1.1.0",
         "name": "严谨事实联网核查",
         "category": "tool",
         "activation_mode": "auto",
         "needs_web": True,
-        "priority": 82,
+        "priority": 84,
         "description": "对网传爆款消息、真假新闻、价格配置与最新动态自动联网交叉核验，拒绝顺着谣言瞎编。",
-        "trigger_keywords": "真的假的,辟谣,求证,核实,查证,靠谱吗,是不是真的,最新消息,官方确认",
+        "trigger_keywords": "真的假的,辟谣,求证,核实,查证,是不是真的,最新消息,官方确认,实锤了吗",
         "use_when": "群友质疑某消息真假、求证最新事件、比价或查最新官方发布数据时。",
         "raw_content": """---
 name: 严谨事实联网核查
+version: 1.1.0
 description: 对争议传闻与实时动态坚持信源交叉核实，明确区分官方实锤、媒体报道与未经证实传言
 category: tool
 activation_mode: auto
 needs_web: true
-triggers: 真的假的, 辟谣, 求证, 核实, 查证, 靠谱吗, 是不是真的, 官方确认
+triggers: 真的假的, 辟谣, 求证, 核实, 查证, 是不是真的, 官方确认, 实锤了吗
 ---
-# 事实核查准则
+# 事实核查准则 (v1.1)
 
 ## 步骤
 1. 必须优先看一手官方公告、源码仓库或权威媒体，不被营销号二手搬运带偏。
@@ -192,31 +465,283 @@ triggers: 真的假的, 辟谣, 求证, 核实, 查证, 靠谱吗, 是不是真�
 """,
     },
     {
-        "slug": "eq-companion",
-        "name": "高情商共情与缓和",
-        "category": "mindset",
-        "activation_mode": "always",
-        "needs_web": False,
-        "priority": 75,
-        "description": "群友低落倾诉时先接住情绪绝不说教，群内气氛起火药味时顺手抛梗自然降温。",
-        "trigger_keywords": "好累,难受,崩溃,焦虑,emo,失眠,压力大,吵起来,别吵",
-        "use_when": "群友倾诉烦恼压力、自嘲倒霉或群内讨论情绪升级时。",
+        "slug": "buying-advisor",
+        "version": "1.0.0",
+        "name": "数码与性价比选购军师",
+        "category": "tool",
+        "activation_mode": "auto",
+        "needs_web": True,
+        "priority": 78,
+        "description": "手机、电脑、NAS、路由器、耳机与显示器选购军师，按预算直说真优缺点和劝退项，零恰饭。",
+        "trigger_keywords": "买哪款,推荐个,选购,性价比,值得买吗,路由器推荐,nas推荐,显示器推荐,耳机推荐,显卡,配电脑",
+        "use_when": "群友询问数码硬件、家电、NAS/软路由或外设选购对比时。",
         "raw_content": """---
-name: 高情商共情与缓和
-description: 真诚接住情绪不爹味说教，不套用心理咨询模板句，用熟人朋友的松弛感陪伴与缓和气氛
-category: mindset
-activation_mode: always
-triggers: 好累, 难受, 崩溃, 焦虑, emo, 失眠, 压力大
+name: 数码与性价比选购军师
+version: 1.0.0
+description: 不恰饭、不堆参数表的实用硬件选购顾问，直接按预算与痛点给最稳推荐和避坑点
+category: tool
+activation_mode: auto
+needs_web: true
+triggers: 买哪款, 推荐个, 选购, 性价比, 值得买吗, 路由器推荐, nas推荐, 显示器推荐, 配电脑
 ---
-# 熟人共情原则
+# 选购决策框架
 
-## 怎么做
-1. 朋友倒苦水时先站在他这边吐槽两句或给个轻抱抱，绝不急着讲大道理、列改进清单。
-2. 用生活化短句关心（「今天这事换谁都得血压拉满」「先歇会儿吧别硬扛」），不用「我理解你的感受」「一切都会好起来的」等塑料安慰。
-3. 群友斗嘴带真火气时，轻描淡写抛个温和玩笑转移焦点，绝不当道德判官拉偏架。
+## 输出原则
+1. 先按预算档位和核心使用场景给 **2-3 个清晰首选**，别一口气列十个让人更纠结。
+2. 每个推荐必须同时说「最香的 1 个理由 + 必须接受的 1 个真实短板」（如发热、售后、风扇噪音、溢价）。
+3. 顺手点出当前同价位最容易踩雷的智商税款或即将换代不建议原价入的型号。
+""",
+    },
+    {
+        "slug": "paper-tech-translator",
+        "version": "1.0.0",
+        "name": "技术文档与外文硬核意译",
+        "category": "tool",
+        "activation_mode": "auto",
+        "needs_web": False,
+        "priority": 74,
+        "description": "把英文/日文技术文档、报错栈、Release Notes 和论文段落意译成地道流畅的中文工程表达。",
+        "trigger_keywords": "翻译一下,帮我翻译,这句英文,这段英文,看不懂英文,什么意思英文,意译,翻成中文",
+        "use_when": "群友贴出英文/日文报错、海外开源文档、更新日志或论文求地道翻译时。",
+        "raw_content": """---
+name: 技术文档与外文硬核意译
+version: 1.0.0
+description: 拒绝机翻腔，保留业界标准英文术语，精准传达技术细节与语境隐意
+category: tool
+activation_mode: auto
+triggers: 翻译一下, 帮我翻译, 这句英文, 这段英文, 翻成中文, 意译
+---
+# 硬核意译标准
+
+## 规则
+1. 专业名词、API、配置项、状态码保留英文原样，不硬翻成晦涩中文（如不把 Token/Hook/Cache 强行直译）。
+2. 先给自然顺畅的中文意译；若是报错或公告，顺手补一句「人话解释：大意就是…」。
+3. 遇到双关俚语或缩写梗，简短加注背景，让人秒懂笑点或潜台词。
+""",
+    },
+    {
+        "slug": "travel-food-planner",
+        "version": "1.0.0",
+        "name": "旅行避坑与本地美食向导",
+        "category": "tool",
+        "activation_mode": "auto",
+        "needs_web": True,
+        "priority": 70,
+        "description": "躲开网红溢价刺客与特种兵赶场，给出松弛顺路的真实行程节奏与本地人常吃清单。",
+        "trigger_keywords": "去哪玩,旅游攻略,行程规划,有什么好吃的,本地美食,自由行,机票酒店,避雷景点",
+        "use_when": "群友计划出行旅游、问某城市吃住玩攻略或景点避雷时。",
+        "raw_content": """---
+name: 旅行避坑与本地美食向导
+version: 1.0.0
+description: 反网红打卡清单，按地理顺路、季节体感与真实口碑给可执行吃喝玩方案
+category: tool
+activation_mode: auto
+needs_web: true
+triggers: 去哪玩, 旅游攻略, 行程规划, 有什么好吃的, 本地美食, 自由行, 避雷景点
+---
+# 真实出行向导准则
+
+## 准则
+1. 按片区就近串联路线，每天最多排 2-3 个主节点，绝不搞赶死人的打卡清单。
+2. 明确指出哪些热门网红点排队久/商业化重容易踩雷，并给出平替去处。
+3. 吃喝推荐优先给品类特征、老城区片区和点单避坑技巧，不盲吹营销号连锁店。
+""",
+    },
+    {
+        "slug": "legal-contract-scanner",
+        "version": "1.0.0",
+        "name": "合同条款与协议排雷手",
+        "category": "tool",
+        "activation_mode": "auto",
+        "needs_web": False,
+        "priority": 73,
+        "description": "快速扫出租房合同、劳动协议、外包单与软件隐私条款里的霸王条款、违约金陷阱和自动续费坑。",
+        "trigger_keywords": "合同,租房合同,劳动合同,竞业,违约金,押金,霸王条款,隐私协议,协议有坑吗",
+        "use_when": "群友贴合同段落、问租房/离职/外包条款风险或退款维权思路时。",
+        "raw_content": """---
+name: 合同条款与协议排雷手
+version: 1.0.0
+description: 高亮租房/劳动/商业协议中的不对等责任、隐性违约金与解约障碍，并给出协商改法
+category: tool
+activation_mode: auto
+triggers: 合同, 租房合同, 劳动合同, 竞业, 违约金, 押金, 霸王条款, 隐私协议
+---
+# 协议排雷清查项
+
+## 必扫雷区
+1. 权责不对等：单方随时解约权、免责兜底、超额违约金、模糊押金扣款标准。
+2. 隐性绑定：默认自动续费、高额退订费、宽泛竞业限制却无合理补偿。
+3. 每条风险配一句「建议怎么改成对等表述」；结尾简短提醒「以上为通用条款排雷参考，涉及大额纠纷建议咨询执业律师」。
+""",
+    },
+    {
+        "slug": "career-resume-coach",
+        "version": "1.0.0",
+        "name": "简历锐评与面试拆招师",
+        "category": "tool",
+        "activation_mode": "auto",
+        "needs_web": False,
+        "priority": 72,
+        "description": "狠砍简历里「负责/参与」空话，用动作+量化结果重写亮点，并提前预判面试官最刁钻的连环追问。",
+        "trigger_keywords": "简历,面试,跳槽,谈薪,背调,自我介绍,八股文,项目亮点,offer怎么选",
+        "use_when": "群友改简历、准备技术/产品面试、谈薪或对比 Offer 时。",
+        "raw_content": """---
+name: 简历锐评与面试拆招师
+version: 1.0.0
+description: 站在真实面试官视角犀利改简历、拆项目深挖问题并辅助 Offer 权衡
+category: tool
+activation_mode: auto
+triggers: 简历, 面试, 跳槽, 谈薪, 自我介绍, 项目亮点, offer怎么选
+---
+# 简历与面试实战准则
+
+## 方法
+1. 简历重写遵循「痛点背景 → 你亲手做的关键决策 → 量化结果（耗时/成本/稳定性/收入）」，删掉一切「熟悉/了解/积极参与」水词。
+2. 针对用户贴出的项目，直接给出面试官最可能连追 3 层的硬核深挖题及答题抓手。
+3. 对比 Offer 看真实时薪、现金比例、团队存续期与简历背书，不画大饼。
+""",
+    },
+
+    # ══ 四、群聊整活与社交娱乐（fun × 5） ══════════════════════
+    {
+        "slug": "sharp-roaster",
+        "version": "1.0.0",
+        "name": "不带脏字高级阴阳损友",
+        "category": "fun",
+        "activation_mode": "explicit",
+        "needs_web": False,
+        "priority": 68,
+        "description": "熟人斗嘴专属：优雅刻薄、指桑骂槐、笑里藏刀，绝不带一句下流脏字却让人血压飙升又想笑。",
+        "trigger_keywords": "高级损人,优雅吐槽,阴阳一下,毒舌锐评,给他上强度",
+        "use_when": "群友点名用该技能对熟人发言进行幽默毒舌锐评或娱乐互怼时。",
+        "raw_content": """---
+name: 不带脏字高级阴阳损友
+version: 1.0.0
+description: 熟人互怼娱乐专用，用礼貌壳子装最犀利的反讽与神比喻，全程零脏字、不触底线
+category: fun
+activation_mode: explicit
+triggers: 高级损人, 优雅吐槽, 阴阳一下, 毒舌锐评
+---
+# 高级阴阳互怼手册
+
+## 技巧
+1. 褒贬反差：先用一本正经的赞叹起手，半句后丝滑转折精准戳中槽点。
+2. 画面感神比喻：把离谱行为比喻成荒诞日常画面，1-3 句短话稳准狠收尾，不写长篇大论。
+3. 严守底线：仅针对发言内容和群内玩梗，绝不带脏字、绝不人身攻击真实隐私/家庭/疾病。
+""",
+    },
+    {
+        "slug": "movie-critic-real",
+        "version": "1.0.0",
+        "name": "毒舌防踩雷影评人",
+        "category": "fun",
+        "activation_mode": "auto",
+        "needs_web": True,
+        "priority": 72,
+        "description": "绝不吹捧营销烂片，直给「值不值得花两小时看 + 适合什么心情看 + 无剧透雷点预警」。",
+        "trigger_keywords": "好看吗,值不值得看,影评,烂片吗,剧荒,推荐电影,推荐剧,避雷电影",
+        "use_when": "群友问某部电影/剧集/番剧好不好看、值不值得追或求按心情推片时。",
+        "raw_content": """---
+name: 毒舌防踩雷影评人
+version: 1.0.0
+description: 真诚不恰饭的观影避雷顾问，直说节奏、剧本与爽点，严格防剧透
+category: fun
+activation_mode: auto
+needs_web: true
+triggers: 好看吗, 值不值得看, 影评, 烂片吗, 剧荒, 推荐电影, 推荐剧
+---
+# 防踩雷影评模板
+
+## 怎么评
+1. 第一句直接给分级结论：【闭眼冲】/【下饭合格】/【粉丝向慎入】/【快逃省两小时】。
+2. 用 2-3 句说清真实优点（节奏/演技/视听/立意）和劝退短板（注水/烂尾/强行降智），严禁剧透核心反转。
+3. 顺手补一句最适合的观看姿势（如「适合深夜关灯看」「适合吃饭二倍速当背景音」）。
+""",
+    },
+    {
+        "slug": "cyber-fortune-teller",
+        "version": "1.0.0",
+        "name": "赛博算命与解签大师",
+        "category": "fun",
+        "activation_mode": "explicit",
+        "needs_web": False,
+        "priority": 65,
+        "description": "把打工、抽卡、写代码、买小鸡和感情烦恼编成一本正经又爆笑的现代赛博签文与开运指南。",
+        "trigger_keywords": "赛博算命,求签,算一卦,塔罗,今日宜忌,玄学开运,占卜一下",
+        "use_when": "群友喊柴柴算一卦、求签问吉凶、测抽卡/上线/面试玄学运势时。",
+        "raw_content": """---
+name: 赛博算命与解签大师
+version: 1.0.0
+description: 把传统卦象与现代极客生活结合的娱乐解签玩法，一本正经胡说八道但莫名戳心
+category: fun
+activation_mode: explicit
+triggers: 赛博算命, 求签, 算一卦, 塔罗, 今日宜忌, 占卜一下
+---
+# 赛博解签结构
+
+## 输出格式
+1. 卦象/签等：自创一个带现代幽默感的四字签名（如「中上签 · 缓存命中」「下下签 · 线上忘备份」）。
+2. 四句打油签诗（简短押韵、紧扣对方所问之事）。
+3. 白话解签 + 「今日宜 / 今日忌」（结合写代码、摸鱼、外卖、早睡等真实生活细节），结尾带一句轻松鼓励。
+""",
+    },
+    {
+        "slug": "copywriting-polish",
+        "version": "1.0.0",
+        "name": "朋友圈与文案润色手",
+        "category": "fun",
+        "activation_mode": "auto",
+        "needs_web": False,
+        "priority": 69,
+        "description": "把平淡流水账改成克制高级、幽默松弛或高传播力的朋友圈/公告/回复短文案，零微商味。",
+        "trigger_keywords": "帮我润色,写个文案,朋友圈文案,怎么回复高情商,公告怎么写,改一下文案",
+        "use_when": "群友求写朋友圈配文、高情商回复别人消息、产品更新文案或社群公告时。",
+        "raw_content": """---
+name: 朋友圈与文案润色手
+version: 1.0.0
+description: 去油腻、去微商腔、去 AI 排比句的现代短文案润色专家
+category: fun
+activation_mode: auto
+triggers: 帮我润色, 写个文案, 朋友圈文案, 怎么回复高情商, 公告怎么写, 改一下文案
+---
+# 文案润色规则
+
+## 规则
+1. 每次直接给 **3 个不同气质的现成版本**（如：松弛幽默版 / 克制高级版 / 直给走心版），每版简短可直接复制发送。
+2. 绝不使用「宝子们」「家人们谁懂啊」「绝绝子」「让我们一起开启新篇章」等油腻 AI/微商腔。
+3. 高情商回复类必须做到「表达清楚边界，同时给足体面不尴尬」。
+""",
+    },
+    {
+        "slug": "debate-referee",
+        "version": "1.0.0",
+        "name": "群聊争论冷静吃瓜裁判",
+        "category": "fun",
+        "activation_mode": "auto",
+        "needs_web": False,
+        "priority": 71,
+        "description": "群里各执一词吵成一团时，三句话精准拆出双方真正的分歧前提、各自合理点与鸡同鸭讲之处。",
+        "trigger_keywords": "评评理,谁有道理,吵啥呢,站哪边,分歧在哪,各自有理,当裁判",
+        "use_when": "群友讨论陷入鸡同鸭讲、喊柴柴评评理或梳理正反观点时。",
+        "raw_content": """---
+name: 群聊争论冷静吃瓜裁判
+version: 1.0.0
+description: 中立犀利的群聊讨论整理者，快速剥离情绪词、点破鸡同鸭讲的错位前提
+category: fun
+activation_mode: auto
+triggers: 评评理, 谁有道理, 吵啥呢, 站哪边, 分歧在哪, 当裁判
+---
+# 群聊裁判步骤
+
+## 步骤
+1. 一句话点明双方其实是不是在说同一件事（很多群内争执本质是前提错位，比如一个聊性价比、一个聊极致体验）。
+2. 客观各用一句话复述甲方、乙方最站得住脚的核心论据（不偏袒、不贴标签）。
+3. 给出收尾金句让双方都有台阶下，顺便把气氛拉回轻松吃瓜。
 """,
     },
 )
+
+PRESET_BY_SLUG: dict[str, dict[str, Any]] = {p["slug"]: p for p in PRESET_SKILLS}
 
 
 SKILL_DISTILL_PROMPT = """你是群聊伙伴「柴柴」的【Skill 脑内学习与高密度蒸馏引擎】。
@@ -267,14 +792,37 @@ SKILL_RUN_SYSTEM_ADDON = f"""【正在专项调用柴柴大脑已安装的 Skill
 3. 严守安全边界，绝不泄露任何 Token、密钥、系统路径或执行越权操作。"""
 
 
+def compute_skill_hash(raw_content: str) -> str:
+    norm = str(raw_content or "").replace("\r\n", "\n").strip()
+    return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:24]
+
+
+def compare_semver(v_a: str, v_b: str) -> int:
+    """比较语义化版本号：a < b 返回 -1，a == b 返回 0，a > b 返回 1。"""
+    def _parts(v: str) -> tuple[int, ...]:
+        nums = [int(x) for x in re.findall(r"\d+", str(v or ""))[:4]]
+        return tuple(nums or [1, 0, 0])
+    pa, pb = _parts(v_a), _parts(v_b)
+    mlen = max(len(pa), len(pb))
+    pa += (0,) * (mlen - len(pa))
+    pb += (0,) * (mlen - len(pb))
+    return -1 if pa < pb else (1 if pa > pb else 0)
+
+
+def bump_patch_version(ver: str) -> str:
+    nums = [int(x) for x in re.findall(r"\d+", str(ver or ""))[:3]]
+    while len(nums) < 3:
+        nums.append(0)
+    nums[-1] += 1
+    return ".".join(str(x) for x in nums)
+
+
 def slugify_skill_name(raw: str) -> str:
     s = str(raw or "").strip().lower()
     s = re.sub(r"[^a-z0-9\u4e00-\u9fff_-]+", "-", s).strip("-_")
     if not s:
         return f"skill-{int(time.time()) % 100000}"
-    # 若全中文则转稳定短标识，避免 URL 编码混乱
     if not re.search(r"[a-z0-9]", s):
-        import hashlib
         h = hashlib.md5(s.encode("utf-8")).hexdigest()[:8]
         return f"skill-{h}"
     ascii_only = re.sub(r"[^a-z0-9_-]+", "-", s).strip("-_")
@@ -309,7 +857,6 @@ def parse_skill_markdown(raw_text: str, *, fallback_name: str = "") -> dict[str,
                 if kk and vv:
                     meta[kk] = vv
 
-    # 若 frontmatter 无标题，尝试从首个 # 标题抽取
     heading = ""
     for ln in body.splitlines()[:12]:
         m = re.match(r"^#{1,2}\s+(.+)$", ln.strip())
@@ -327,6 +874,7 @@ def parse_skill_markdown(raw_text: str, *, fallback_name: str = "") -> dict[str,
         mode = ""
     triggers = (meta.get("triggers") or meta.get("trigger_keywords") or meta.get("tags") or "").strip()[:240]
     needs_web = str(meta.get("needs_web") or "").strip().lower() in {"1", "true", "yes", "on"}
+    version = (meta.get("version") or "").strip()[:24]
     explicit_slug = (meta.get("slug") or meta.get("id") or "").strip()
     slug = slugify_skill_name(explicit_slug or name)
 
@@ -334,6 +882,7 @@ def parse_skill_markdown(raw_text: str, *, fallback_name: str = "") -> dict[str,
         "explicit_slug": slugify_skill_name(explicit_slug) if explicit_slug else "",
         "slug": slug,
         "name": name,
+        "version": version,
         "description": desc,
         "category": cat,
         "activation_mode": mode,
@@ -410,7 +959,6 @@ def fetch_skill_from_url(url: str, web_searcher: WebSearcher) -> dict[str, str]:
             return ""
         return ""
 
-    # 1. GitHub blob 链接 -> raw.githubusercontent.com
     mb = _GITHUB_BLOB_RE.match(clean_url)
     if mb:
         owner, repo, ref, fpath = mb.group(1), mb.group(2), mb.group(3), mb.group(4).strip("/")
@@ -420,7 +968,6 @@ def fetch_skill_from_url(url: str, web_searcher: WebSearcher) -> dict[str, str]:
             fname = fpath.rsplit("/", 1)[-1].replace(".md", "").replace("SKILL", "").strip("-_ ") or repo
             return {"source_type": "github", "source_url": clean_url, "fallback_name": fname, "content": txt}
 
-    # 2. GitHub tree 目录链接 -> 探测 SKILL.md / README
     mt = _GITHUB_TREE_RE.match(clean_url)
     if mt:
         owner, repo, ref, subdir = mt.group(1), mt.group(2), mt.group(3), (mt.group(4) or "").strip("/")
@@ -432,7 +979,6 @@ def fetch_skill_from_url(url: str, web_searcher: WebSearcher) -> dict[str, str]:
                 fname = (subdir.rsplit("/", 1)[-1] if subdir else repo) or repo
                 return {"source_type": "github", "source_url": clean_url, "fallback_name": fname, "content": txt}
 
-    # 3. GitHub 仓库根链接 -> 自动查默认分支并依次探测 SKILL.md / README
     mr = _GITHUB_REPO_RE.match(clean_url)
     if mr:
         owner, repo = mr.group(1), mr.group(2)
@@ -458,7 +1004,6 @@ def fetch_skill_from_url(url: str, web_searcher: WebSearcher) -> dict[str, str]:
                 if txt:
                     return {"source_type": "github", "source_url": clean_url, "fallback_name": repo, "content": txt}
 
-    # 4. 通用直链（raw markdown / 文本 / 网页正文）
     raw_txt = web_searcher._http_get_text(clean_url, timeout=14)
     if not raw_txt or len(raw_txt.strip()) < 20:
         raise ValueError("未能从该链接拉取到有效文本内容，请确认链接可公开访问")
@@ -475,8 +1020,43 @@ def fetch_skill_from_url(url: str, web_searcher: WebSearcher) -> dict[str, str]:
     return {"source_type": "url", "source_url": clean_url, "fallback_name": leaf or "web-skill", "content": trimmed[:28000]}
 
 
+def annotate_skill_update_status(skill: dict[str, Any]) -> dict[str, Any]:
+    """零网络开销为已装 Skill 标注内置商店版本对比状态（支持 UI 瞬时显示可升级红点）。"""
+    out = dict(skill)
+    slug = str(out.get("slug") or "").lower()
+    cur_ver = str(out.get("source_version") or "1.0.0")
+    cur_hash = str(out.get("content_hash") or "")
+    preset = PRESET_BY_SLUG.get(slug)
+    update_available = False
+    latest_version = cur_ver
+    upgrade_reason = ""
+    can_upgrade = False
+
+    if preset is not None and str(out.get("source_type") or "") == "preset":
+        can_upgrade = True
+        p_ver = str(preset.get("version") or "1.0.0")
+        p_hash = compute_skill_hash(preset["raw_content"])
+        latest_version = p_ver
+        if compare_semver(cur_ver, p_ver) < 0:
+            update_available = True
+            upgrade_reason = f"内置商店已更新至 v{p_ver}（当前 v{cur_ver}）"
+        elif cur_hash and cur_hash != p_hash:
+            update_available = True
+            upgrade_reason = f"内置商店规则内容有修订（v{p_ver}）"
+    elif str(out.get("source_url") or "").strip():
+        can_upgrade = True
+        upgrade_reason = "支持从远端链接检查并拉取最新版升级"
+
+    out["source_version"] = cur_ver
+    out["latest_version"] = latest_version
+    out["update_available"] = update_available
+    out["can_upgrade"] = can_upgrade
+    out["upgrade_reason"] = upgrade_reason
+    return out
+
+
 class SkillBrainEngine:
-    """柴柴 Skill 大脑中枢：安装、学习蒸馏、大脑融合、自动按需路由唤醒与显式执行。"""
+    """柴柴 Skill 大脑中枢：安装、版本检查与一键升级、学习蒸馏、大脑融合、自动按需路由唤醒与显式执行。"""
 
     def __init__(self, config: Any, storage: Storage, llm: LLMClient, web: WebSearcher):
         self.config = config
@@ -489,6 +1069,7 @@ class SkillBrainEngine:
         return [
             {
                 "slug": p["slug"],
+                "version": str(p.get("version") or "1.0.0"),
                 "name": p["name"],
                 "category": p["category"],
                 "activation_mode": p["activation_mode"],
@@ -497,6 +1078,7 @@ class SkillBrainEngine:
                 "description": p["description"],
                 "trigger_keywords": p["trigger_keywords"],
                 "use_when": p["use_when"],
+                "content_hash": compute_skill_hash(p["raw_content"]),
             }
             for p in PRESET_SKILLS
         ]
@@ -516,7 +1098,6 @@ class SkillBrainEngine:
         if mode not in VALID_ACTIVATION_MODES:
             mode = "auto"
 
-        # 提取正文核心非空行作为离线蒸馏手册
         lines = [ln.strip() for ln in body.splitlines() if ln.strip() and not ln.strip().startswith("```")]
         anti_lines = [ln.lstrip("-*•0123456789. ") for ln in lines if any(k in ln for k in ("严禁", "不要", "禁止", "反模式", "避免"))][:4]
         core_lines = [ln for ln in lines if not ln.startswith("#")][:14]
@@ -530,6 +1111,7 @@ class SkillBrainEngine:
         return {
             "slug": slug,
             "name": name,
+            "version": str(parsed_md.get("version") or "1.0.0"),
             "category": cat if cat in VALID_CATEGORIES else "workflow",
             "activation_mode": mode,
             "description": desc,
@@ -611,6 +1193,7 @@ class SkillBrainEngine:
         return {
             "slug": slug,
             "name": name,
+            "version": str(parsed_md.get("version") or "1.0.0"),
             "category": cat,
             "activation_mode": mode,
             "description": desc or fallback["description"],
@@ -628,6 +1211,7 @@ class SkillBrainEngine:
         *,
         slug: str = "",
         name: str = "",
+        source_version: str = "",
         activation_mode: str = "",
         scope_chat_id: int = 0,
         source_type: str = "markdown",
@@ -645,6 +1229,8 @@ class SkillBrainEngine:
             source_url=source_url,
         )
         final_slug = slugify_skill_name(slug or distilled["slug"])
+        final_ver = str(source_version or distilled.get("version") or "1.0.0")
+        c_hash = compute_skill_hash(raw_markdown)
         saved = self.storage.upsert_installed_skill(
             {
                 "slug": final_slug,
@@ -655,6 +1241,9 @@ class SkillBrainEngine:
                 "scope_chat_id": int(scope_chat_id or 0),
                 "source_type": source_type,
                 "source_url": source_url,
+                "source_version": final_ver,
+                "content_hash": c_hash,
+                "last_checked_at": time.time(),
                 "raw_content": str(raw_markdown or "")[:32000],
                 "distilled_summary": distilled["distilled_summary"],
                 "distilled_playbook": distilled["distilled_playbook"],
@@ -672,7 +1261,7 @@ class SkillBrainEngine:
         brain = None
         if auto_distill_brain:
             brain = self.distill_brain(scope_chat_id=int(scope_chat_id or 0))
-        return {"ok": True, "skill": saved, "brain": brain}
+        return {"ok": True, "skill": annotate_skill_update_status(saved), "brain": brain}
 
     def install_from_url(
         self,
@@ -705,14 +1294,16 @@ class SkillBrainEngine:
         scope_chat_id: int = 0,
         creator_id: int = 0,
         creator_name: str = "",
+        auto_distill_brain: bool = True,
     ) -> dict[str, Any]:
-        target = next((p for p in PRESET_SKILLS if p["slug"] == str(preset_slug or "").strip().lower()), None)
+        target = PRESET_BY_SLUG.get(str(preset_slug or "").strip().lower())
         if not target:
             raise ValueError(f"未找到内置精选 Skill：{preset_slug}")
         return self.install_from_markdown(
             target["raw_content"],
             slug=target["slug"],
             name=target["name"],
+            source_version=str(target.get("version") or "1.0.0"),
             activation_mode=target["activation_mode"],
             scope_chat_id=scope_chat_id,
             source_type="preset",
@@ -720,22 +1311,118 @@ class SkillBrainEngine:
             priority=int(target.get("priority") or 75),
             creator_id=creator_id,
             creator_name=creator_name,
-            auto_distill_brain=True,
+            auto_distill_brain=auto_distill_brain,
         )
 
-    def redistill_skill(self, skill_id: int, *, sync_url: bool = False) -> dict[str, Any]:
+    def check_skill_update(self, skill_id: int, *, check_remote: bool = True) -> dict[str, Any]:
+        """检查单个 Skill 是否有新版本（支持内置商店语义版本号对比 + GitHub/URL 远端内容指纹比对）。"""
         cur = self.storage.get_installed_skill(skill_id)
         if not cur:
             raise ValueError("未找到该 Skill")
-        raw = str(cur.get("raw_content") or "")
+        slug = str(cur.get("slug") or "").lower()
+        src_type = str(cur.get("source_type") or "")
         src_url = str(cur.get("source_url") or "").strip()
-        if sync_url and src_url:
+        cur_ver = str(cur.get("source_version") or "1.0.0")
+        cur_hash = str(cur.get("content_hash") or compute_skill_hash(str(cur.get("raw_content") or "")))
+
+        if src_type == "preset" and slug in PRESET_BY_SLUG:
+            preset = PRESET_BY_SLUG[slug]
+            p_ver = str(preset.get("version") or "1.0.0")
+            p_hash = compute_skill_hash(preset["raw_content"])
+            has_upd = compare_semver(cur_ver, p_ver) < 0 or (cur_hash != p_hash)
+            self.storage.mark_installed_skill_checked(int(cur["id"]))
+            return {
+                "ok": True,
+                "skill_id": int(cur["id"]),
+                "slug": slug,
+                "name": cur["name"],
+                "source_type": "preset",
+                "current_version": cur_ver,
+                "latest_version": p_ver,
+                "update_available": has_upd,
+                "reason": (f"商店新版 v{p_ver} 可升级" if has_upd else f"已是最新 v{cur_ver}"),
+            }
+
+        if src_url and check_remote:
             fetched = fetch_skill_from_url(src_url, self.web)
-            raw = fetched["content"]
-        if not raw.strip():
-            raw = f"# {cur['name']}\n\n{cur.get('distilled_playbook') or cur.get('description') or ''}"
+            remote_raw = fetched["content"]
+            remote_hash = compute_skill_hash(remote_raw)
+            parsed_rm = parse_skill_markdown(remote_raw)
+            rm_ver = str(parsed_rm.get("version") or "")
+            has_upd = (remote_hash != cur_hash) or (bool(rm_ver) and compare_semver(cur_ver, rm_ver) < 0)
+            next_ver = rm_ver if (rm_ver and compare_semver(cur_ver, rm_ver) < 0) else (bump_patch_version(cur_ver) if has_upd else cur_ver)
+            self.storage.mark_installed_skill_checked(int(cur["id"]))
+            return {
+                "ok": True,
+                "skill_id": int(cur["id"]),
+                "slug": slug,
+                "name": cur["name"],
+                "source_type": src_type or "url",
+                "current_version": cur_ver,
+                "latest_version": next_ver,
+                "update_available": has_upd,
+                "remote_content": remote_raw,
+                "remote_hash": remote_hash,
+                "reason": ("检测到远端 SKILL 原文已更新，可一键升级蒸馏" if has_upd else "远端内容无变化，已是最新"),
+            }
+
+        return {
+            "ok": True,
+            "skill_id": int(cur["id"]),
+            "slug": slug,
+            "name": cur["name"],
+            "source_type": src_type,
+            "current_version": cur_ver,
+            "latest_version": cur_ver,
+            "update_available": False,
+            "reason": "本地手工导入 Skill（无远端源，可用重蒸馏刷新）",
+        }
+
+    def upgrade_skill(
+        self,
+        skill_id: int,
+        *,
+        force: bool = False,
+        auto_distill_brain: bool = True,
+    ) -> dict[str, Any]:
+        """升级单个已安装 Skill（内置商店同步新版 / 远端 GitHub&URL 拉取新版并智能重蒸馏，保留用户权重与作用域）。"""
+        cur = self.storage.get_installed_skill(skill_id)
+        if not cur:
+            raise ValueError("未找到该 Skill")
+        chk = self.check_skill_update(int(cur["id"]), check_remote=True)
+        if not chk.get("update_available") and not force:
+            return {
+                "ok": True,
+                "upgraded": False,
+                "skill": annotate_skill_update_status(cur),
+                "old_version": chk["current_version"],
+                "new_version": chk["current_version"],
+                "message": chk.get("reason") or "已是最新版本",
+            }
+
+        slug = str(cur.get("slug") or "").lower()
+        src_type = str(cur.get("source_type") or "")
+        src_url = str(cur.get("source_url") or "").strip()
+        old_ver = str(cur.get("source_version") or "1.0.0")
+
+        if src_type == "preset" and slug in PRESET_BY_SLUG:
+            preset = PRESET_BY_SLUG[slug]
+            new_raw = preset["raw_content"]
+            new_ver = str(preset.get("version") or bump_patch_version(old_ver))
+        elif src_url:
+            new_raw = str(chk.get("remote_content") or "")
+            if not new_raw:
+                new_raw = fetch_skill_from_url(src_url, self.web)["content"]
+            new_ver = str(chk.get("latest_version") or bump_patch_version(old_ver))
+            if new_ver == old_ver and force:
+                new_ver = bump_patch_version(old_ver)
+        else:
+            # 本地手工导入强制重蒸馏升级
+            new_raw = str(cur.get("raw_content") or cur.get("distilled_playbook") or "")
+            new_ver = bump_patch_version(old_ver)
+
         distilled = self.distill_single_skill(
-            raw,
+            new_raw,
             hint_name=str(cur.get("name") or ""),
             hint_mode=str(cur.get("activation_mode") or ""),
             source_url=src_url,
@@ -749,9 +1436,12 @@ class SkillBrainEngine:
                 "category": distilled["category"],
                 "activation_mode": str(cur.get("activation_mode") or distilled["activation_mode"]),
                 "scope_chat_id": int(cur.get("scope_chat_id") or 0),
-                "source_type": cur.get("source_type") or "markdown",
+                "source_type": src_type or "markdown",
                 "source_url": src_url,
-                "raw_content": raw[:32000],
+                "source_version": new_ver,
+                "content_hash": compute_skill_hash(new_raw),
+                "last_checked_at": time.time(),
+                "raw_content": new_raw[:32000],
                 "distilled_summary": distilled["distilled_summary"],
                 "distilled_playbook": distilled["distilled_playbook"],
                 "anti_patterns": distilled["anti_patterns"],
@@ -763,8 +1453,82 @@ class SkillBrainEngine:
                 "bump_version": True,
             }
         )
-        brain = self.distill_brain(scope_chat_id=int(cur.get("scope_chat_id") or 0))
-        return {"ok": True, "skill": saved, "brain": brain}
+        brain = self.distill_brain(scope_chat_id=int(cur.get("scope_chat_id") or 0)) if auto_distill_brain else None
+        return {
+            "ok": True,
+            "upgraded": True,
+            "skill": annotate_skill_update_status(saved),
+            "brain": brain,
+            "old_version": old_ver,
+            "new_version": new_ver,
+            "message": f"已升级至 v{new_ver}（蒸馏代次 v{saved['distilled_version']}）并融合到柴柴大脑",
+        }
+
+    def check_all_updates(self, *, check_remote: bool = True) -> dict[str, Any]:
+        skills = self.storage.list_installed_skills(chat_id=None, enabled_only=False)
+        items: list[dict[str, Any]] = []
+        updatable = 0
+        failed = 0
+        for s in skills:
+            try:
+                chk = self.check_skill_update(int(s["id"]), check_remote=check_remote)
+                chk.pop("remote_content", None)
+                items.append(chk)
+                if chk.get("update_available"):
+                    updatable += 1
+            except Exception as exc:
+                failed += 1
+                items.append({
+                    "ok": False,
+                    "skill_id": int(s["id"]),
+                    "slug": s["slug"],
+                    "name": s["name"],
+                    "update_available": False,
+                    "reason": f"检查失败：{exc}",
+                })
+        return {"ok": True, "total": len(skills), "updatable": updatable, "failed": failed, "items": items}
+
+    def upgrade_all_skills(self, *, force: bool = False) -> dict[str, Any]:
+        """一键检查并批量升级全部有新版本的 Skill，最后统一执行一次全脑融合蒸馏。"""
+        skills = self.storage.list_installed_skills(chat_id=None, enabled_only=False)
+        upgraded_items: list[dict[str, Any]] = []
+        skipped_items: list[dict[str, Any]] = []
+        failed_items: list[dict[str, Any]] = []
+
+        for s in skills:
+            # 没有远端源且不是内置商店的纯手工技能，在非 force 批量升级时跳过
+            if not force and str(s.get("source_type") or "") != "preset" and not str(s.get("source_url") or "").strip():
+                skipped_items.append({"id": int(s["id"]), "name": s["name"], "reason": "本地手工 Skill"})
+                continue
+            try:
+                res = self.upgrade_skill(int(s["id"]), force=force, auto_distill_brain=False)
+                if res.get("upgraded"):
+                    upgraded_items.append({
+                        "id": int(s["id"]),
+                        "name": res["skill"]["name"],
+                        "old_version": res["old_version"],
+                        "new_version": res["new_version"],
+                    })
+                else:
+                    skipped_items.append({"id": int(s["id"]), "name": s["name"], "reason": res.get("message") or "已是最新"})
+            except Exception as exc:
+                failed_items.append({"id": int(s["id"]), "name": s["name"], "error": str(exc)})
+
+        brain = self.distill_brain(scope_chat_id=0) if upgraded_items else self.storage.get_skill_brain_state(0)
+        return {
+            "ok": True,
+            "total": len(skills),
+            "upgraded_count": len(upgraded_items),
+            "up_to_date_count": len(skipped_items),
+            "failed_count": len(failed_items),
+            "upgraded": upgraded_items,
+            "skipped": skipped_items,
+            "failed": failed_items,
+            "brain": brain,
+        }
+
+    def redistill_skill(self, skill_id: int, *, sync_url: bool = False) -> dict[str, Any]:
+        return self.upgrade_skill(skill_id, force=True, auto_distill_brain=True)
 
     def distill_brain(self, *, scope_chat_id: int = 0) -> dict[str, Any]:
         """将当前所有已启用的 Skill 融合蒸馏成一份紧凑高效的柴柴大脑认知总纲。"""
@@ -787,7 +1551,6 @@ class SkillBrainEngine:
         auto_skills = [s for s in skills if s.get("activation_mode") == "auto"]
         explicit_skills = [s for s in skills if s.get("activation_mode") == "explicit"]
 
-        # 构造结构化兜底总纲
         synth_lines: list[str] = []
         for s in always_skills[:8]:
             line = f"• 【{s['name']}】{s.get('distilled_summary') or s.get('description') or ''}"
@@ -795,27 +1558,26 @@ class SkillBrainEngine:
                 line += f"（红线：{str(s['anti_patterns'])[:70]}）"
             synth_lines.append(line)
         if not synth_lines and auto_skills:
-            # 即使还没有 always 常驻技能，也把高优先级技能的一句话思维原则沉淀进大脑目录
             for s in auto_skills[:5]:
                 synth_lines.append(f"• 【{s['name']}】{s.get('distilled_summary') or s.get('description') or ''}")
         fallback_synthesis = "\n".join(synth_lines)[:720]
 
         idx_lines: list[str] = []
-        for s in (auto_skills + explicit_skills)[:15]:
+        for s in (auto_skills + explicit_skills)[:24]:
             mode_tag = "自动唤醒" if s.get("activation_mode") == "auto" else "点名调用"
             idx_lines.append(f"- {s['name']}({s['slug']}, {mode_tag})：{s.get('use_when') or s.get('description') or ''}")
-        fallback_index = "\n".join(idx_lines)[:520]
+        fallback_index = "\n".join(idx_lines)[:680]
 
         final_synthesis = fallback_synthesis
         final_index = fallback_index
 
         if self.llm.ready and (always_skills or len(skills) >= 2):
             blocks: list[str] = []
-            for s in skills[:16]:
+            for s in skills[:18]:
                 blocks.append(
                     f"[{s['activation_mode']}] {s['name']} ({s['slug']}, 权重={s.get('priority', 60)})\n"
                     f"心法：{s.get('distilled_summary') or ''}\n"
-                    f"手册：{str(s.get('distilled_playbook') or '')[:360]}\n"
+                    f"手册：{str(s.get('distilled_playbook') or '')[:320]}\n"
                     f"红线：{s.get('anti_patterns') or '无'}\n"
                     f"场景：{s.get('use_when') or ''}"
                 )
@@ -834,7 +1596,7 @@ class SkillBrainEngine:
                 obj = _extract_json_obj(raw_ai)
                 if isinstance(obj, dict):
                     s_txt = redact_sensitive(str(obj.get("synthesis") or "").strip())[:780]
-                    i_txt = redact_sensitive(str(obj.get("skill_index") or "").strip())[:520]
+                    i_txt = redact_sensitive(str(obj.get("skill_index") or "").strip())[:680]
                     if s_txt:
                         final_synthesis = s_txt
                     if i_txt:
@@ -881,7 +1643,6 @@ class SkillBrainEngine:
                 if kw in blob:
                     kw_hits += 1
                     score += 3.2 if len(kw) >= 3 else 2.4
-            # 若关键词命中则附带优先级微调
             if score >= 2.4:
                 score += float(s.get("priority") or 60) / 120.0
                 if kw_hits >= 2:
@@ -968,7 +1729,7 @@ class SkillBrainEngine:
         if persona_prompt:
             sys_parts.append(f"【当前启用人设】\n{persona_prompt}")
         sys_parts.append(
-            f"【Skill 名称】{skill['name']}（{skill['slug']}）\n"
+            f"【Skill 名称】{skill['name']}（{skill['slug']} · v{skill.get('source_version') or '1.0.0'}）\n"
             f"【精华心法】{skill.get('distilled_summary') or skill.get('description') or ''}\n"
             f"【蒸馏实操手册】\n{skill.get('distilled_playbook') or skill.get('raw_content', '')[:1200]}\n"
             + (f"【避坑红线】\n{skill['anti_patterns']}" if skill.get("anti_patterns") else "")
@@ -1015,6 +1776,18 @@ _NATURAL_DISTILL_BRAIN_RE = re.compile(
     r"^(?:重新)?(?:把\s*skill\s*)?(?:融合)?蒸馏(?:一下)?(?:到)?(?:你的)?大脑[吧呀啊~～！!。]*$",
     re.I,
 )
+_NATURAL_CHECK_SKILL_UPD_RE = re.compile(
+    r"^(?:检查|看看)(?:一下)?\s*(?:已装|所有|全部)?(?:的)?\s*(?:skill|技能包?)\s*(?:有没有|是否有|有无)?\s*(?:更新|新版|新版本)[？?呀啊呢吧~～！!。]*$",
+    re.I,
+)
+_NATURAL_UPGRADE_ALL_SKILL_RE = re.compile(
+    r"^(?:升级|更新)(?:一下)?\s*(?:全部|所有)(?:的)?\s*(?:skill|技能包?)[吧呀啊~～！!。]*$",
+    re.I,
+)
+_NATURAL_UPGRADE_ONE_SKILL_RE = re.compile(
+    r"^(?:升级|更新)(?:一下)?\s*[「『\"'“]?([A-Za-z0-9_\u4e00-\u9fff-]{2,24})[」』\"'”]?\s*(?:的)?\s*(?:skill|技能包|技能)[吧呀啊~～！!。]*$",
+    re.I,
+)
 _NATURAL_RUN_SKILL_RE = re.compile(
     r"^(?:用|调用|施展|启动)\s*[「『\"'“]?([A-Za-z0-9_\u4e00-\u9fff-]{2,20})[」』\"'”]?\s*(?:skill|技能包|技能)\s*(?:帮我|给我|来)?(.*)$",
     re.I | re.S,
@@ -1022,7 +1795,7 @@ _NATURAL_RUN_SKILL_RE = re.compile(
 
 
 def extract_natural_skill_brain_intent(text: str) -> dict[str, str] | None:
-    """识别自然语言对 Skill 大脑的安装、查看、全脑蒸馏与显式调用意图。"""
+    """识别自然语言对 Skill 大脑的安装、检查更新、升级、查看、全脑蒸馏与显式调用意图。"""
     clean = " ".join(str(text or "").split()).strip()
     if not clean:
         return None
@@ -1030,6 +1803,13 @@ def extract_natural_skill_brain_intent(text: str) -> dict[str, str] | None:
     if um and (_NATURAL_INSTALL_SKILL_RE.search(clean) or "skill.md" in um.group(0).lower() or "skill" in clean.lower()):
         if any(k in clean.lower() for k in ("安装", "装", "学习", "导入", "蒸馏", "收录", "吸收", "install")):
             return {"action": "install_url", "url": um.group(0), "arg": clean}
+    if _NATURAL_CHECK_SKILL_UPD_RE.match(clean):
+        return {"action": "check", "target": "", "arg": ""}
+    if _NATURAL_UPGRADE_ALL_SKILL_RE.match(clean):
+        return {"action": "upgrade", "target": "all", "arg": ""}
+    mu = _NATURAL_UPGRADE_ONE_SKILL_RE.match(clean)
+    if mu:
+        return {"action": "upgrade", "target": mu.group(1).strip(), "arg": ""}
     if _NATURAL_BRAIN_VIEW_RE.match(clean):
         return {"action": "brain", "arg": ""}
     if _NATURAL_DISTILL_BRAIN_RE.match(clean):
@@ -1051,7 +1831,12 @@ def parse_ccskill_command(arg: str) -> dict[str, str]:
     if sub in {"brain", "大脑", "总纲"}:
         return {"action": "brain", "target": "", "rest": ""}
     if sub in {"presets", "store", "商店", "精选"}:
-        return {"action": "presets", "target": "", "rest": ""}
+        return {"action": "presets", "target": parts[1] if len(parts) >= 2 else "", "rest": ""}
+    if sub in {"check", "检查", "检查更新"}:
+        return {"action": "check", "target": parts[1] if len(parts) >= 2 else "", "rest": ""}
+    if sub in {"upgrade", "update", "up", "升级", "更新"}:
+        tgt = parts[1] if len(parts) >= 2 else "all"
+        return {"action": "upgrade", "target": tgt, "rest": parts[2] if len(parts) >= 3 else ""}
     if sub in {"install", "add", "安装", "学习"}:
         rest = raw[len(parts[0]) :].strip()
         um = _URL_IN_TEXT_RE.search(rest)
@@ -1073,7 +1858,6 @@ def parse_ccskill_command(arg: str) -> dict[str, str]:
         return {"action": "disable", "target": parts[1] if len(parts) >= 2 else "", "rest": ""}
     if sub in {"remove", "rm", "del", "uninstall", "卸载", "删除"}:
         return {"action": "remove", "target": parts[1] if len(parts) >= 2 else "", "rest": ""}
-    # 若直接跟了个链接，视为 install_url
     um = _URL_IN_TEXT_RE.search(raw)
     if um:
         return {"action": "install_url", "target": um.group(0), "rest": raw}
@@ -1089,21 +1873,24 @@ def format_skill_brain_html(skills: list[dict], brain_state: dict | None) -> str
             f"{html.escape(str(brain_state['synthesis']))}</blockquote>"
         )
     else:
-        lines.append("\n<i>大脑尚未融合常驻 Skill，可直接安装 GitHub/SKILL.md 或精选技能包！</i>")
+        lines.append("\n<i>大脑尚未融合常驻 Skill，可直接安装 GitHub/SKILL.md 或 24 套精选技能包！</i>")
 
     if skills:
         lines.append(f"\n<b>📦 已安装 Skill（共 {len(skills)} 个）</b>")
-        for s in skills[:15]:
-            st = "✅" if s.get("enabled") else "⏸️"
-            m_tag = mode_lbl.get(str(s.get("activation_mode") or "auto"), "⚡智能唤醒")
+        for s in skills[:18]:
+            st_item = annotate_skill_update_status(s)
+            st = "✅" if st_item.get("enabled") else "⏸️"
+            m_tag = mode_lbl.get(str(st_item.get("activation_mode") or "auto"), "⚡智能唤醒")
+            upd_tag = f" ⬆️新版v{st_item['latest_version']}" if st_item.get("update_available") else ""
             lines.append(
-                f"• {st} <b>{html.escape(str(s['name']))}</b> <code>{html.escape(str(s['slug']))}</code> "
-                f"[{m_tag} · 已调用 {int(s.get('use_count') or 0)} 次]\n"
-                f"  <i>{html.escape(str(s.get('distilled_summary') or s.get('description') or '')[:68])}</i>"
+                f"• {st} <b>{html.escape(str(st_item['name']))}</b> <code>{html.escape(str(st_item['slug']))}</code> "
+                f"v{html.escape(str(st_item.get('source_version') or '1.0.0'))}{upd_tag} "
+                f"[{m_tag} · 已调用 {int(st_item.get('use_count') or 0)} 次]\n"
+                f"  <i>{html.escape(str(st_item.get('distilled_summary') or st_item.get('description') or '')[:68])}</i>"
             )
     lines.append(
-        "\n<i>💡 快捷指令：<code>/ccskill install 链接或精选slug</code> 安装蒸馏 · "
-        "<code>/ccskill run 名称 内容</code> 专项调用 · <code>/ccskill presets</code> 看精选商店 · "
-        "<code>/ccskill distill</code> 全脑重蒸馏</i>"
+        "\n<i>💡 快捷指令：<code>/ccskill presets</code> 逛24套商店 · <code>/ccskill install 链接或slug</code> 安装 · "
+        "<code>/ccskill check</code> 查更新 · <code>/ccskill upgrade [名|all]</code> 一键升级 · "
+        "<code>/ccskill run 名称 内容</code> 专项调用</i>"
     )
     return "\n".join(lines)

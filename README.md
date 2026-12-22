@@ -91,7 +91,8 @@
 | 怪谈故事 | `/ccstory [主题]` 或 `讲个鬼故事` | 悬疑微恐短篇生成，模型超时自动回退内置故事集 |
 | 看图与生图 | 回复图片发 `/ccdiag` / `柴柴 画一只宇航员柴犬` | 多模态截图排障识图、基于参考形象的一致性生图（需对应模型接口支持） |
 | 骨头与群活动 | `签到` / `/ccshop` / `/ccraffle` / `/ccpoll` / `/ccquote` | 骨头积分跨群互通；支持本地卡密自动发码与人工奖品小卖部、群抽奖、投票与群友金句墙 |
-| Skill 大脑中枢 | `/ccskill install <GitHub/SKILL.md链接>` / `/ccskill run <名称> <内容>` | 支持标准 `SKILL.md`、GitHub 仓库、Markdown 与内置精选商店一键安装，自动高密度蒸馏进大脑总纲并按语境智能唤醒调用 |
+| Skill 大脑中枢 | `/ccskill presets` / `/ccskill install <链接或slug>` / `/ccskill upgrade all` | 内置 24 套 4 大类精选 Skill 商店，支持标准 `SKILL.md`/GitHub/Markdown 安装、版本检查与一键升级重蒸馏、全脑总纲融合与按需智能唤醒 |
+| 联网搜索 3.0 | 直接提问或 `搜一下 <软件/问题>` | 免 Key 多源并发聚合（Bing + 360 + Apple App Store 双区 + GitHub + Homebrew + 维基百科 + Google News），带蜜罐硬过滤与网页正文自动深读 |
 | 情感羁绊与心情 | `/ccbond` / `/ccmood` / `柴柴以后叫我XX` | 查看 6 阶亲密度羁绊、未完生活牵挂、当前昼夜生物钟与心境，支持跨群专属称呼 |
 | 情绪贴纸与斗图 | `/ccsticker add <包名或链接>` / 回复贴纸 `/ccsticker addpack` | 自由增删任意 Telegram 贴纸包，支持回复带贴图、斗图与主动发应景贴纸 |
 | 暖场与破冰 | `/ccwarmup [idle]` | 每日清醒时段随机暖场热场与长时间冷场破冰找话题（可按群独立开关） |
@@ -110,7 +111,8 @@
 
 - 在线切换或自定义多套人设提示词，热修改大模型、联网搜索源与生图参数（保存即生效，无需重启进程）；
 - 按群独立配置发言活跃度、日报开关、欢迎词和各项娱乐功能开关；
-- 独立「🧠 Skill 大脑」控制台：一键从 GitHub / `SKILL.md` / Markdown 或内置精选商店安装技能包，查看全脑融合思维总纲、在线试跑测试、重蒸馏同步与开关管理；
+- 独立「🧠 Skill 大脑」控制台：内置 24 套 4 大类精选 Skill 商店（带分类筛选、搜索与新手一键 4 件套），支持 GitHub / `SKILL.md` / Markdown 安装、版本红点提示与一键单个/批量升级重蒸馏、查看全脑融合思维总纲、在线试跑测试与开关管理；
+- 联网搜索 3.0 在线实测工具：零 Key 默认启用多源并发 + 软件垂直检索（含 Apple App Store / GitHub / Homebrew），并在设置页内置一键实时测搜验证框；
 - 全新设计的「群友画像与记忆」控制台：自动拉取并本地缓存群友真实 Telegram 头像、主人卡片置顶金徽高亮、展示一句话灵魂印象/抽象性格/真口头禅/长期记忆锚点/量化行为指纹，支持单人一键深度重析与全群异步重塑；金句墙内置自动金句 2.0 毒舌主编终审与一键「🧹 净化假金句」；
 - 可视化自由增删 Telegram 贴纸包、热开关活人情感/暖场破冰/多语言同语回复与主人翻译助手；
 - 独立「群友监视」与「权限授权」面板：跨全群配置暗中报信或群内整活规则、查水表档案，以及细粒度给指定群友开通或收回 6 项管理权限；
@@ -168,7 +170,7 @@ sudo journalctl -u chaichai -f
 | `LLM_API_KEY` | 是 | 模型 API Key |
 | `LLM_MODEL` | 是 | 主对话与蒸馏模型名称（如 `gpt-4o-mini`、`deepseek-chat` 等） |
 | `LLM_GATE_MODEL` | 否 | 可选轻量门控模型，专门负责主动搭腔判定以节省开销；留空则复用 `LLM_MODEL` |
-| `WEB_SEARCH_PROVIDER` | 否 | 默认 `auto`（免 Key 走 DuckDuckGo），可选 `searxng` / `tavily` / `bocha` |
+| `WEB_SEARCH_PROVIDER` | 否 | 默认 `auto`（免 Key 自动启用 `multi` 多源并发 + 软件垂直引擎），可选 `tavily` / `bocha` / `searxng` / `multi` / `off` |
 | `CAIYUN_API_TOKEN` | 否 | 可选彩云天气 Token（补充分钟级降水提示）；留空默认走免 Key 的 Open-Meteo |
 | `CHAICHAI_ADMIN_PORT` | 否 | Web 管理后台监听端口，默认 `8096`（建议配合 Nginx / Caddy 反代并开启 HTTPS） |
 

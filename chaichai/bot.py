@@ -84,6 +84,7 @@ from .multilingual import (
 )
 from .skill_brain import (
     SkillBrainEngine,
+    annotate_skill_update_status,
     extract_natural_skill_brain_intent,
     format_skill_brain_html,
     parse_ccskill_command,
@@ -108,7 +109,7 @@ from .social_memory import SocialMemoryLearner
 from .storage import Storage
 from .telegram_api import TelegramAPI, TelegramError
 from .vision import find_image_in_message_or_reply
-from .web_search import WEB_PLAN_PROMPT, WebSearcher, extract_public_urls, should_search_web
+from .web_search import WEB_PLAN_PROMPT, WebSearcher, analyze_search_query, extract_public_urls, should_search_web
 
 log = logging.getLogger("chaichai.bot")
 
@@ -3952,8 +3953,12 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
             kb_hits = []
             top_score = 0.0
         web_results = []
+        web_pages = []
         if use_web and self.web.active_provider != "off" and should_search_web(q, top_score):
-            web_results = self.web.search(q)
+            web_results, web_pages = self.web.smart_search(
+                q,
+                deep_read=bool(analyze_search_query(q)["is_explicit_search"]),
+            )
 
         mode = "llm"
         if not self.llm.ready:
@@ -3970,8 +3975,8 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
                 parts.append(f"【本地应用知识库】\n{self.kb.format_context(kb_hits) or '（无直接匹配）'}")
             else:
                 parts.append("【场景说明】当前为通用领域话题，未触发 本群 本地知识库；请直接用【当前启用人设】的性格与口吻自然、准确回应。")
-            if web_results:
-                parts.append(f"【网络知识库参考】\n{self.web.format_context(web_results)}")
+            if web_results or web_pages:
+                parts.append(f"【网络知识库参考】\n{self.web.format_context(web_results, web_pages)}")
             parts.append(f"【当前提问（来自 管理后台测试）】\n{q}")
             temp = float(persona.get("temperature", self.config.llm_temperature)) if rt.get("use_persona_temp", True) else self.config.llm_temperature
             max_tok = int(persona.get("max_tokens", self.config.llm_max_tokens)) if rt.get("use_persona_temp", True) else self.config.llm_max_tokens
@@ -4289,15 +4294,48 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
 
         if action == "presets":
             presets = self.skill_brain.list_presets()
-            lines = ["🏪 <b>柴柴内置精选 Skill 商店</b>（一键安装即自动学习并蒸馏入大脑）"]
-            for p in presets:
-                m_tag = "🧠常驻大脑" if p["activation_mode"] == "always" else "⚡智能唤醒"
-                lines.append(
-                    f"• <b>{html.escape(p['name'])}</b> <code>{html.escape(p['slug'])}</code> [{m_tag}]\n"
-                    f"  <i>{html.escape(p['description'])}</i>"
-                )
-            lines.append("\n<i>发送 <code>/ccskill install slug</code> 即可秒装，也可直接丢 GitHub / SKILL.md 链接！</i>")
-            self.api.send_message(chat_id, "\n".join(lines), reply_to_message_id=(message_id or None), thread_id=thread_id)
+            installed_all = self.storage.list_installed_skills(chat_id=scope_cid, include_global=True, enabled_only=False)
+            inst_by_slug = {str(s.get("slug") or "").lower(): annotate_skill_update_status(s) for s in installed_all}
+            cat_alias = {
+                "mindset": "mindset", "思维": "mindset", "思维底色": "mindset",
+                "workflow": "workflow", "研发": "workflow", "运维": "workflow", "研发运维": "workflow", "工作流": "workflow",
+                "tool": "tool", "工具": "tool", "效率": "tool", "效率工具": "tool",
+                "fun": "fun", "整活": "fun", "娱乐": "fun", "群聊整活": "fun",
+            }
+            cat_meta = [
+                ("mindset", "🧠 思维底色"),
+                ("workflow", "⚙️ 研发运维"),
+                ("tool", "🌐 效率工具"),
+                ("fun", "🎉 群聊整活"),
+            ]
+            want_cat = cat_alias.get(target.lower(), "") if target else ""
+            lines = [f"🏪 <b>柴柴内置精选 Skill 商店（共 {len(presets)} 套）</b>"]
+            if want_cat:
+                lines.append(f"<i>当前筛选分类：{want_cat}（发 <code>/ccskill presets</code> 查看全部）</i>")
+            for c_key, c_title in cat_meta:
+                if want_cat and c_key != want_cat:
+                    continue
+                items = [p for p in presets if p["category"] == c_key]
+                if not items:
+                    continue
+                lines.append(f"\n<b>{c_title}（{len(items)}）</b>")
+                for p in items:
+                    cur = inst_by_slug.get(p["slug"].lower())
+                    if cur and cur.get("update_available"):
+                        st_mark = "⬆️"
+                    elif cur:
+                        st_mark = "✅"
+                    else:
+                        st_mark = "•"
+                    m_tag = "常驻" if p["activation_mode"] == "always" else "唤醒"
+                    lines.append(
+                        f"{st_mark} <b>{html.escape(p['name'])}</b> <code>{html.escape(p['slug'])}</code> v{html.escape(p['version'])} [{m_tag}] — {html.escape(p['description'][:42])}"
+                    )
+            lines.append(
+                "\n<i>💡 发 <code>/ccskill install slug</code> 秒装入脑 · <code>/ccskill upgrade all</code> 一键升级 · "
+                "也可按分类逛：<code>/ccskill presets mindset|workflow|tool|fun</code></i>"
+            )
+            self._send_long_html(chat_id, "\n".join(lines), reply_to_message_id=(message_id or None), thread_id=thread_id)
             return
 
         if action == "show":
@@ -4305,9 +4343,10 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
             if not sk:
                 self.api.send_message(chat_id, f"没找到名为「{html.escape(target)}」的 Skill 哦，发 <code>/ccskill</code> 查看已装清单～", reply_to_message_id=(message_id or None), thread_id=thread_id)
                 return
-            full = self.storage.get_installed_skill(int(sk["id"])) or sk
+            full = annotate_skill_update_status(self.storage.get_installed_skill(int(sk["id"])) or sk)
+            upd_line = f" · ⬆️ <b>有新版 v{html.escape(str(full['latest_version']))}</b>" if full.get("update_available") else ""
             txt = (
-                f"🧠 <b>Skill 详情 · {html.escape(str(full['name']))}</b> (<code>{html.escape(str(full['slug']))}</code>)\n"
+                f"🧠 <b>Skill 详情 · {html.escape(str(full['name']))}</b> (<code>{html.escape(str(full['slug']))}</code> · v{html.escape(str(full.get('source_version') or '1.0.0'))}{upd_line})\n"
                 f"模式：<code>{html.escape(str(full['activation_mode']))}</code> · 状态：{'启用' if full.get('enabled') else '停用'} · "
                 f"蒸馏代次：v{full.get('distilled_version', 1)} · 已调用 {int(full.get('use_count') or 0)} 次\n\n"
                 f"<blockquote><b>✨ 精华心法</b>\n{html.escape(str(full.get('distilled_summary') or full.get('description') or ''))}\n\n"
@@ -4399,6 +4438,109 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
                 )
             except Exception as exc:
                 self.api.send_message(chat_id, f"学习安装 Skill 失败：{html.escape(str(exc))}", reply_to_message_id=(message_id or None), thread_id=thread_id)
+            return
+
+        if action == "check":
+            self.api.send_chat_action(chat_id, "typing", thread_id=thread_id)
+            try:
+                if target and target.lower() not in {"all", "全部", "所有"}:
+                    sk = self.skill_brain.find_skill_by_name(target, chat_id=scope_cid)
+                    if not sk:
+                        self.api.send_message(chat_id, f"没找到 Skill「{html.escape(target)}」哦～", reply_to_message_id=(message_id or None), thread_id=thread_id)
+                        return
+                    chk = self.skill_brain.check_skill_update(int(sk["id"]), check_remote=True)
+                    if chk.get("update_available"):
+                        msg = (
+                            f"⬆️ <b>发现 Skill 新版本！</b>\n"
+                            f"• <b>{html.escape(str(chk['name']))}</b>：<code>v{html.escape(str(chk['current_version']))}</code> → <code>v{html.escape(str(chk['latest_version']))}</code>\n"
+                            f"• 说明：{html.escape(str(chk.get('reason') or ''))}\n\n"
+                            f"<i>发 <code>/ccskill upgrade {html.escape(str(chk['slug']))}</code> 即可升级并重蒸馏入脑！</i>"
+                        )
+                    else:
+                        msg = f"✅ Skill「<b>{html.escape(str(chk['name']))}</b>」(v{html.escape(str(chk['current_version']))}) {html.escape(str(chk.get('reason') or '已是最新'))}～"
+                    self.api.send_message(chat_id, msg, reply_to_message_id=(message_id or None), thread_id=thread_id)
+                    return
+
+                rep = self.skill_brain.check_all_updates(check_remote=True)
+                if rep["total"] == 0:
+                    self.api.send_message(chat_id, "大脑里还没装 Skill 呢，发 <code>/ccskill presets</code> 去逛 24 套商店吧～", reply_to_message_id=(message_id or None), thread_id=thread_id)
+                    return
+                upds = [it for it in rep["items"] if it.get("update_available")]
+                lines = [f"🔍 <b>Skill 更新检测完成</b>（已查 {rep['total']} 个 · 可升级 <b>{rep['updatable']}</b> 个）"]
+                if upds:
+                    for it in upds[:16]:
+                        lines.append(
+                            f"• ⬆️ <b>{html.escape(str(it['name']))}</b> <code>{html.escape(str(it['slug']))}</code> "
+                            f"v{html.escape(str(it['current_version']))} → <b>v{html.escape(str(it['latest_version']))}</b>"
+                        )
+                    lines.append("\n<i>💡 发送 <code>/ccskill upgrade all</code> 或直接说「柴柴 升级全部 skill」即可一键升级并刷新大脑！</i>")
+                else:
+                    lines.append("\n✅ 所有已装 Skill 都是最新版本，大脑状态杠杠的！")
+                if rep["failed"]:
+                    lines.append(f"<i>⚠️ 有 {rep['failed']} 个远端链接暂不可达，已自动跳过。</i>")
+                self.api.send_message(chat_id, "\n".join(lines), reply_to_message_id=(message_id or None), thread_id=thread_id)
+            except Exception as exc:
+                self.api.send_message(chat_id, f"检查更新失败：{html.escape(str(exc))}", reply_to_message_id=(message_id or None), thread_id=thread_id)
+            return
+
+        if action == "upgrade":
+            self.api.send_chat_action(chat_id, "typing", thread_id=thread_id)
+            force_flag = any(k in f"{target} {rest}".lower() for k in ("force", "--force", "强制"))
+            clean_target = "" if target.lower() in {"", "all", "全部", "所有", "force", "--force", "强制"} else target
+            try:
+                if not clean_target:
+                    if not is_owner:
+                        self.api.send_message(chat_id, "🔒 一键批量升级全局 Skill 大脑需要主人操作哦，你可以单独升级本群专属 Skill：<code>/ccskill upgrade 技能名</code>", reply_to_message_id=(message_id or None), thread_id=thread_id)
+                        return
+                    rep = self.skill_brain.upgrade_all_skills(force=force_flag)
+                    if rep["upgraded_count"] == 0:
+                        self.api.send_message(
+                            chat_id,
+                            f"✅ 已检查全部 {rep['total']} 个 Skill，当前都是最新版本无需升级～（加 <code>force</code> 可强制重蒸馏升级）",
+                            reply_to_message_id=(message_id or None),
+                            thread_id=thread_id,
+                        )
+                        return
+                    lines = [
+                        f"⬆️ <b>Skill 批量升级完成！</b>（升级 <b>{rep['upgraded_count']}</b> 个 · 保持最新 {rep['up_to_date_count']} 个）"
+                    ]
+                    for u in rep["upgraded"][:16]:
+                        lines.append(f"• ✨ <b>{html.escape(str(u['name']))}</b>：v{html.escape(str(u['old_version']))} → <b>v{html.escape(str(u['new_version']))}</b>")
+                    if rep.get("brain"):
+                        lines.append(f"\n🧠 柴柴大脑总纲已同步刷新至 <b>v{rep['brain'].get('distill_version', 1)}</b>！")
+                    if rep["failed_count"]:
+                        lines.append(f"<i>⚠️ {rep['failed_count']} 个远端 Skill 升级失败，保留原版本不受影响。</i>")
+                    self.api.send_message(chat_id, "\n".join(lines), reply_to_message_id=(message_id or None), thread_id=thread_id)
+                    return
+
+                sk = self.skill_brain.find_skill_by_name(clean_target, chat_id=scope_cid)
+                if not sk:
+                    self.api.send_message(chat_id, f"没找到 Skill「{html.escape(clean_target)}」哦，发 <code>/ccskill</code> 看下已装列表～", reply_to_message_id=(message_id or None), thread_id=thread_id)
+                    return
+                if not is_owner and int(sk.get("scope_chat_id") or 0) == 0:
+                    self.api.send_message(chat_id, "🔒 全局大脑 Skill 仅限主人升级哦～", reply_to_message_id=(message_id or None), thread_id=thread_id)
+                    return
+                res = self.skill_brain.upgrade_skill(int(sk["id"]), force=force_flag)
+                if not res.get("upgraded"):
+                    self.api.send_message(
+                        chat_id,
+                        f"✅ Skill「<b>{html.escape(str(sk['name']))}</b>」(v{html.escape(str(res['old_version']))}) {html.escape(str(res.get('message') or '已是最新'))}～\n"
+                        f"<i>如需强制重新拉取并蒸馏，可发 <code>/ccskill upgrade {html.escape(str(sk['slug']))} force</code></i>",
+                        reply_to_message_id=(message_id or None),
+                        thread_id=thread_id,
+                    )
+                    return
+                new_sk = res["skill"]
+                self.api.send_message(
+                    chat_id,
+                    f"⬆️ <b>Skill「{html.escape(str(new_sk['name']))}」升级并重蒸馏完成！</b>\n\n"
+                    f"<blockquote>版本：<code>v{html.escape(str(res['old_version']))}</code> → <b><code>v{html.escape(str(res['new_version']))}</code></b>（蒸馏代次 v{new_sk.get('distilled_version', 1)}）\n"
+                    f"新心法：{html.escape(str(new_sk.get('distilled_summary') or ''))}</blockquote>",
+                    reply_to_message_id=(message_id or None),
+                    thread_id=thread_id,
+                )
+            except Exception as exc:
+                self.api.send_message(chat_id, f"升级 Skill 失败：{html.escape(str(exc))}", reply_to_message_id=(message_id or None), thread_id=thread_id)
             return
 
         if action in {"distill", "distill_brain"}:
@@ -5742,11 +5884,13 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         url_scan_text = "\n".join(x for x in (query, reply_raw_text) if x)
         direct_pages = self.web.fetch_urls_from_text(url_scan_text, max_urls=2) if url_scan_text else []
 
-        # 2. 灵敏多轮联网检索（支持 PUA 二轮变词深挖与 LLM 主动规划检索词）
+        # 2. 灵敏多轮联网检索（支持多源并发聚合、软件垂直引擎、二轮变词深挖与 LLM 主动规划检索词）
         web_results = []
         searched_pages = []
         planned_queries: list[str] = [q for q in extra_web_queries if q]
         query_without_urls = re.sub(r"https?://\S+", "", query).strip()
+        q_analysis = analyze_search_query(query_without_urls or query)
+        explicit_web_req = bool(q_analysis["is_explicit_search"])
         do_web = should_search_web(
             query_without_urls or query,
             top_score,
@@ -5793,7 +5937,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
             web_results, searched_pages = self.web.smart_search(
                 primary_q,
                 extra_queries=rest_qs,
-                deep_read=pua_boost,
+                deep_read=bool(pua_boost or explicit_web_req),
             )
             if web_results or searched_pages:
                 self.storage.record_bot_event(chat_id, user_id, "web_search", primary_q[:120])
@@ -5882,14 +6026,28 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         if is_official and (kb_hits or has_domain_keyword(query)):
             user_prompt_parts.append(f"【本地应用知识库】\n{kb_text}")
         elif not is_official:
-            user_prompt_parts.append(
-                "【场景说明】当前是独立通用交流群（非任何软件官方客服群）。你就是群里的熟人活人群友，"
-                "请基于通用知识、网络与网页参考及本群聊天记忆，用【当前启用人设】的地道口语陪大家聊天接梗或干脆解答，严禁使用机械客服话术或官方工单套话。"
-            )
+            if explicit_web_req or q_analysis["is_software"]:
+                user_prompt_parts.append(
+                    "【场景说明】当前是独立通用交流群（非任何软件官方客服群）。你就是群里的熟人活人群友。"
+                    "平时绝不主动提任何无关产品、客服工单或内测渠道；但既然群友本次明确点名询问或要求搜索某个公开软件/事物，"
+                    "请完全基于下方联网搜索到的公开信息以普通群友口吻客观作答，切勿切回客服腔。"
+                )
+            else:
+                user_prompt_parts.append(
+                    "【场景说明】当前是独立通用交流群（非任何软件官方客服群）。你就是群里的熟人活人群友，"
+                    "请基于通用知识、网络与网页参考及本群聊天记忆，用【当前启用人设】的地道口语陪大家聊天接梗或干脆解答，严禁使用机械客服话术或官方工单套话。"
+                )
         else:
             user_prompt_parts.append("【场景说明】当前为通用领域话题（通用日常交流话题），请直接像真人群友一样用人话自然回应，保持自然群友语气。")
         if web_text:
-            user_prompt_parts.append(f"【网络搜索与网页正文参考】\n{web_text}")
+            user_prompt_parts.append(
+                "【网络搜索与网页正文参考（严格据实作答：优先采信 App Store 官方 / GitHub / 网页正文直读；切勿把同名无关网站张冠李戴，不要编造未出现的参数/价格）】\n"
+                + web_text
+            )
+        elif explicit_web_req and do_web and not kb_hits:
+            user_prompt_parts.append(
+                "【联网检索状态】已执行全网与软件库检索，但暂未命中高相关公开资料。请直接坦诚告诉对方暂时没搜到确切信息，绝不瞎编功能或价格，可请对方补充完整软件名、平台或官网链接。"
+            )
         if reply_raw_text:
             user_prompt_parts.append(f"【对方所回复的原消息（来自 {reply_user}）】\n{reply_raw_text[:800]}")
         if rt.get("learned_skills_enabled", True):
