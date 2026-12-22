@@ -116,6 +116,56 @@ class TelegramAPI:
         except Exception:
             pass
 
+    def set_message_reaction(
+        self,
+        chat_id: int,
+        message_id: int,
+        emoji: str,
+        *,
+        is_big: bool = False,
+    ) -> bool:
+        """给指定消息静默点一个 Telegram 原生 Emoji Reaction（失败静默降级，绝不中断主流程）。"""
+        em = str(emoji or "").strip()
+        if not em or not message_id:
+            return False
+        try:
+            self.call(
+                "setMessageReaction",
+                {
+                    "chat_id": int(chat_id),
+                    "message_id": int(message_id),
+                    "reaction": [{"type": "emoji", "emoji": em}],
+                    "is_big": bool(is_big),
+                },
+                timeout=6.0,
+            )
+            return True
+        except Exception as exc:
+            log.debug("setMessageReaction skipped (%s/%s %s): %s", chat_id, message_id, em, exc)
+            return False
+
+    def send_sticker(
+        self,
+        chat_id: int,
+        sticker: str,
+        *,
+        reply_to_message_id: int | None = None,
+        thread_id: int | None = None,
+    ) -> dict:
+        """发送一张 Telegram 贴纸（支持 file_id / URL）。"""
+        params: dict = {
+            "chat_id": int(chat_id),
+            "sticker": str(sticker or "").strip(),
+            "message_thread_id": thread_id,
+        }
+        if reply_to_message_id:
+            params["reply_parameters"] = {"message_id": int(reply_to_message_id), "allow_sending_without_reply": True}
+        return self.call("sendSticker", params, timeout=15.0)
+
+    def get_sticker_set(self, name: str) -> dict:
+        """获取指定公开贴纸包的贴纸清单（含每张贴纸的 file_id 与关联 Emoji）。"""
+        return self.call("getStickerSet", {"name": str(name or "").strip()}, timeout=15.0)
+
     def send_message(
         self,
         chat_id: int,
@@ -303,6 +353,61 @@ class TelegramAPI:
     def get_file(self, file_id: str) -> dict:
         return self.call("getFile", {"file_id": str(file_id or "").strip()}, timeout=15.0) or {}
 
+    def get_user_profile_photos(self, user_id: int, *, offset: int = 0, limit: int = 1) -> dict:
+        """获取指定 Telegram 用户的个人头像列表（按最新优先，用于群友印象卡片头像展示）。"""
+        uid = int(user_id or 0)
+        if uid <= 0:
+            return {}
+        return (
+            self.call(
+                "getUserProfilePhotos",
+                {"user_id": uid, "offset": max(0, int(offset)), "limit": max(1, min(10, int(limit)))},
+                timeout=10.0,
+            )
+            or {}
+        )
+
+    def fetch_user_avatar_bytes(self, user_id: int, *, max_bytes: int = 1024 * 1024) -> tuple[bytes, str] | None:
+        """自动拉取群友最新头像的适中清晰度字节流；若用户无头像或设置隐私隐藏则返回 None。"""
+        uid = int(user_id or 0)
+        if uid <= 0 or not self.bot_token:
+            return None
+        try:
+            res = self.get_user_profile_photos(uid, limit=1)
+        except Exception as exc:
+            log.debug("getUserProfilePhotos skipped (uid=%s): %s", uid, exc)
+            return None
+        photos = res.get("photos") if isinstance(res, dict) else None
+        if not isinstance(photos, list) or not photos or not isinstance(photos[0], list) or not photos[0]:
+            return None
+        sizes = [s for s in photos[0] if isinstance(s, dict) and s.get("file_id")]
+        if not sizes:
+            return None
+        # Telegram 返回按分辨率从小到大排序（常见 160 / 320 / 640）：优先选 160~360px，兼顾清晰度与拉取速度
+        chosen = None
+        for item in sizes:
+            w = int(item.get("width") or 0)
+            if 160 <= w <= 360:
+                chosen = item
+                break
+        if chosen is None:
+            chosen = sizes[min(1, len(sizes) - 1)]
+        file_id = str(chosen.get("file_id") or "").strip()
+        if not file_id:
+            return None
+        try:
+            finfo = self.get_file(file_id)
+            fpath = str((finfo or {}).get("file_path") or "").strip()
+            if not fpath:
+                return None
+            raw, ctype = self.download_file(fpath, max_bytes=max_bytes, timeout=12.0)
+            if not raw:
+                return None
+            return raw, ctype
+        except Exception as exc:
+            log.debug("fetch_user_avatar_bytes download failed (uid=%s): %s", uid, exc)
+            return None
+
     def download_file(self, file_path: str, *, max_bytes: int = 4 * 1024 * 1024, timeout: float = 25.0) -> tuple[bytes, str]:
         clean = str(file_path or "").strip().lstrip("/")
         if not clean or ".." in clean:
@@ -450,6 +555,9 @@ class TelegramAPI:
             )
         commands.extend(
             [
+                {"command": "ccbond", "description": "查看与柴柴的亲密度羁绊与牵挂"},
+                {"command": "ccmood", "description": "看看柴柴此刻生物钟与心情状态"},
+                {"command": "ccsticker", "description": "查看/收藏/导入情绪贴纸库"},
                 {"command": "ccrecap", "description": "一键爬楼梳理群聊话题脉络"},
                 {"command": "ccdistill", "description": "跨全历史深度蒸馏提纯本群记忆与画像"},
                 {"command": "ccstudy", "description": "查看本群记忆与学习汇报"},

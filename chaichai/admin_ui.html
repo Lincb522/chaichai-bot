@@ -11,6 +11,9 @@
   --bg-card:#151c24;
   --bg-input:#0e1319;
   --bg-hover:#1c2530;
+  --bg-soft:#121921;
+  --panel-2:#121921;
+  --surface-2:#121921;
   --border:#232f3d;
   --border-strong:#2f4052;
   --text:#e9f0f5;
@@ -38,6 +41,9 @@ html[data-theme="light"]{
   --bg-card:#ffffff;
   --bg-input:#f7fafc;
   --bg-hover:#edf3f6;
+  --bg-soft:#f3f7fa;
+  --panel-2:#f6f9fb;
+  --surface-2:#f6f9fb;
   --border:#dce5ec;
   --border-strong:#c5d3de;
   --text:#12202b;
@@ -258,6 +264,76 @@ tr:hover td{background:rgba(127,150,175,.04)}
   .content{padding:16px 14px 40px}
   .topbar{padding:0 14px}
 }
+
+/* Social Profiles & Group Memory 2.0 */
+.soc-head-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:14px 16px;background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);margin-bottom:14px}
+.soc-filters{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.soc-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.soc-kpi-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:14px}
+.soc-kpi{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:13px 15px;display:flex;flex-direction:column;gap:4px}
+.soc-kpi-label{font-size:11.5px;color:var(--text-muted);font-weight:600;display:flex;align-items:center;justify-content:space-between}
+.soc-kpi-val{font-size:21px;font-weight:720;letter-spacing:-.4px;font-variant-numeric:tabular-nums}
+.soc-kpi-sub{font-size:11.5px;color:var(--text-dim)}
+
+.soc-soul-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:16px 18px;margin-bottom:14px}
+.soc-soul-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.soc-soul-box{background:var(--bg-input);border:1px solid var(--border);border-radius:10px;padding:11px 13px}
+.soc-soul-box-title{font-size:11.5px;font-weight:650;color:var(--text-muted);margin-bottom:6px;letter-spacing:.2px}
+.soc-soul-box-body{font-size:12.8px;line-height:1.58;color:var(--text)}
+
+.prof-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:start}
+.prof-card{background:var(--bg-card);border:1px solid var(--border);border-radius:14px;padding:16px 18px;display:flex;flex-direction:column;gap:12px;transition:border-color .16s ease,box-shadow .16s ease}
+.prof-card:hover{border-color:var(--border-strong)}
+.prof-card.is-owner{border-color:rgba(240,180,76,.48);background:linear-gradient(180deg,rgba(240,180,76,.06),transparent 92px),var(--bg-card)}
+.prof-top{display:flex;align-items:flex-start;gap:12px}
+.prof-avatar-wrap{position:relative;flex-shrink:0;width:46px;height:46px}
+.prof-avatar-wrap.mini{width:34px;height:34px}
+.prof-avatar{position:relative;width:100%;height:100%;border-radius:13px;display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:750;color:#fff;letter-spacing:-.5px;user-select:none;overflow:hidden;cursor:pointer;box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+.prof-avatar-wrap.mini .prof-avatar{border-radius:10px;font-size:13px;cursor:default}
+.prof-avatar.owner-av{background:linear-gradient(135deg,#d9941f,#b56b11);box-shadow:0 0 0 2.5px rgba(240,180,76,.45)}
+.prof-avatar-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .22s ease;background:var(--bg-input)}
+.prof-avatar-img.loaded{opacity:1}
+.prof-avatar-crown{position:absolute;right:-4px;bottom:-4px;width:18px;height:18px;border-radius:99px;background:var(--bg-card);border:1.5px solid rgba(240,180,76,.75);display:flex;align-items:center;justify-content:center;font-size:10px;line-height:1;box-shadow:0 2px 6px rgba(0,0,0,.28);pointer-events:none}
+.prof-ident{flex:1;min-width:0}
+.prof-name-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.prof-name{font-size:15px;font-weight:700;color:var(--text)}
+.prof-owner-badge{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:99px;font-size:11px;font-weight:700;background:rgba(240,180,76,.18);border:1px solid rgba(240,180,76,.45);color:var(--warn)}
+.prof-meta-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:3px;font-size:11.8px;color:var(--text-muted)}
+.prof-headline{padding:9px 12px;border-radius:10px;background:var(--bg-input);border-left:3px solid var(--border-strong);font-size:13.2px;font-weight:600;line-height:1.5;color:var(--text)}
+.prof-card.is-owner .prof-headline{border-left-color:var(--warn)}
+.prof-traits{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.prof-trait-box{background:var(--bg-input);border:1px solid var(--border);border-radius:10px;padding:9px 11px}
+.prof-trait-lbl{font-size:11px;font-weight:650;color:var(--text-dim);text-transform:uppercase;letter-spacing:.35px;margin-bottom:4px}
+.prof-trait-val{font-size:12.6px;line-height:1.55;color:var(--text)}
+.prof-chip-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.prof-chip{display:inline-flex;align-items:center;padding:2px 9px;border-radius:99px;font-size:11.5px;background:var(--bg-input);border:1px solid var(--border);color:var(--text-muted)}
+.prof-chip.catch{color:var(--text);border-color:var(--border-strong);font-weight:550}
+.prof-details{border-top:1px solid var(--border);padding-top:9px}
+.prof-details summary{cursor:pointer;font-size:12px;font-weight:600;color:var(--text-muted);list-style:none;display:flex;align-items:center;justify-content:space-between;user-select:none}
+.prof-details summary::-webkit-details-marker{display:none}
+.prof-details-body{margin-top:10px;display:flex;flex-direction:column;gap:8px;font-size:12.3px;color:var(--text-muted)}
+.prof-anchor-list{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:4px;color:var(--text)}
+.prof-metrics-pills{display:flex;flex-wrap:wrap;gap:6px}
+.prof-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding-top:8px;border-top:1px solid var(--border);font-size:11.5px;color:var(--text-dim)}
+
+.mem-card{background:var(--bg-card);border:1px solid var(--border);border-left:3px solid var(--border-strong);border-radius:12px;padding:14px 16px;transition:border-color .14s ease}
+.mem-card.cat-lore{border-left-color:var(--warn)}
+.mem-card.cat-playbook{border-left-color:var(--accent)}
+.mem-card.cat-consensus{border-left-color:var(--info)}
+.mem-card.cat-fact{border-left-color:#8b9bb0}
+
+.stk-pack-list{display:flex;flex-wrap:wrap;gap:7px;margin:6px 0 10px}
+.stk-pack-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:99px;background:var(--bg-input);border:1px solid var(--border);font-size:12px}
+.stk-pack-chip button{border:none;background:transparent;color:var(--text-dim);padding:0 2px;font-size:14px;line-height:1}
+.stk-pack-chip button:hover{color:var(--danger)}
+
+@media (max-width:1180px){
+  .soc-kpi-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .prof-grid,.soc-soul-grid{grid-template-columns:1fr}
+}
+@media (max-width:720px){
+  .prof-traits{grid-template-columns:1fr}
+}
 </style>
 </head>
 <body>
@@ -342,6 +418,7 @@ const ICONS = {
   refresh: '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>',
   plus: '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
   save: '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>',
+  edit: '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/></svg>',
   trash: '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>',
   check: '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
   sun: '<svg class="icon icon-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
@@ -518,7 +595,13 @@ function closeModal() {
   document.getElementById('modal-root').innerHTML = '';
 }
 
-function openModal(title, bodyHtml) {
+function openModal(title, bodyHtml, onSubmit = null) {
+  const footerHtml = typeof onSubmit === 'function'
+    ? `<div class="row" style="justify-content:flex-end;margin-top:16px;padding-top:12px;border-top:1px solid var(--border)">
+         <button class="btn btn-sm" type="button" onclick="closeModal()">取消</button>
+         <button class="btn btn-sm btn-primary" type="button" id="modal-submit-btn">${ICONS.save}<span>保存</span></button>
+       </div>`
+    : '';
   document.getElementById('modal-root').innerHTML = `
     <div class="modal-backdrop" id="modal-bg">
       <div class="modal" role="dialog" aria-modal="true">
@@ -527,9 +610,26 @@ function openModal(title, bodyHtml) {
           <button class="btn btn-sm btn-ghost" type="button" onclick="closeModal()">关闭</button>
         </div>
         <div>${bodyHtml}</div>
+        ${footerHtml}
       </div>
     </div>`;
   document.getElementById('modal-bg').addEventListener('click', (e) => { if (e.target.id === 'modal-bg') closeModal(); });
+  if (typeof onSubmit === 'function') {
+    const submitBtn = document.getElementById('modal-submit-btn');
+    if (submitBtn) {
+      submitBtn.addEventListener('click', async () => {
+        submitBtn.disabled = true;
+        try {
+          await onSubmit();
+          closeModal();
+        } catch (err) {
+          toast(err?.message || String(err), 'err');
+        } finally {
+          submitBtn.disabled = false;
+        }
+      });
+    }
+  }
 }
 
 // ── Auth ────────────────────────────────────────────────────
@@ -1462,6 +1562,7 @@ function renderGroups() {
           ${mkSwitch('muted', '全群静音', '仅旁听不主动发声（仍可静默记录反馈）', cur.muted)}
           ${mkSwitch('qa_enabled', '问答答疑总开关', '允许 @柴柴 / /ccask / 主动搭腔与答疑', cur.qa_enabled)}
           ${mkSwitch('social_chime_enabled', '真人群友主动搭腔与免 @ 续聊', '像熟人群友一样看气氛接梗答疑，并在发言后 95s 内自然免 @ 续聊（外部群零客服味）', cur.social_chime_enabled !== false && cur.social_chime_enabled !== 0)}
+          ${mkSwitch('warmup_enabled', '允许每日随机暖场与冷场破冰', '开启后柴柴会在清醒时段随机自然热场，或在群里长时间无人说话时主动找话题破冰', cur.warmup_enabled !== false && cur.warmup_enabled !== 0)}
           <div class="field" style="margin:0"><label>本群真人群友活跃度（也可群内发 /ccvibe 调）</label>
             <select class="select" name="social_liveliness">
               <option value="low" ${cur.social_liveliness === 'low' ? 'selected' : ''}>安静少话（只接没人答的明确提问）</option>
@@ -1570,6 +1671,7 @@ function renderGroups() {
         muted: gForm.querySelector('[name="muted"]').checked,
         qa_enabled: gForm.querySelector('[name="qa_enabled"]').checked,
         social_chime_enabled: gForm.querySelector('[name="social_chime_enabled"]').checked,
+        warmup_enabled: gForm.querySelector('[name="warmup_enabled"]').checked,
         social_liveliness: fd.get('social_liveliness') || 'medium',
         proactive_enabled: gForm.querySelector('[name="proactive_enabled"]').checked,
         owner_fallback_enabled: gForm.querySelector('[name="owner_fallback_enabled"]').checked,
@@ -3342,6 +3444,53 @@ function renderSettings() {
         <div class="field"><label>柴柴发言后免 @ 自然续聊窗口（秒）</label><input class="input" type="number" name="social_followup_window_sec" value="${s.social_followup_window_sec ?? 95}"><small>在此时间内对方顺着话茬追问无需再敲 @柴柴</small></div>
       </div>
       <hr style="border:none;border-top:1px solid var(--border);margin:14px 0">
+      <div style="font-weight:700;margin-bottom:8px">活人情感灵魂 2.0 &amp; 微交互</div>
+      ${mkSwitch('human_emotion_enabled', '启用活人情感共情、昼夜生物钟、羁绊亲密度与未完牵挂', '10 类细腻情绪感知 + 按群动态心境 + 6 阶亲密度羁绊 + 专属称呼（/ccbond、/ccmood）+ 近期生活牵挂自然回访', s.human_emotion_enabled !== false)}
+      ${mkSwitch('human_reactions_enabled', '启用 Telegram 原生 Emoji 表态（setMessageReaction）', '遇到喜讯、爆笑、破防、夸柴柴等消息时，像真人群友一样顺手点个贴切表情包（不刷屏）', s.human_reactions_enabled !== false)}
+      ${mkSwitch('human_multi_bubble_enabled', '日常闲聊与共情自动拆成 2–3 条自然短气泡', '仅对日常聊天与情绪安慰生效；技术排障、代码块、列表和长文教程坚决保持单条完整发送', s.human_multi_bubble_enabled !== false)}
+      ${mkSwitch('human_typing_delay_enabled', '多气泡连发间模拟真人打字停顿（typing 状态）', '第 2/3 条短气泡发出前短暂显示「正在输入…」，节奏更自然', s.human_typing_delay_enabled !== false)}
+      <div class="grid grid-2" style="margin:10px 0">
+        <div class="field"><label>单群 Emoji 表态最短冷却（秒）</label><input class="input" type="number" min="5" max="600" name="human_reaction_cooldown_sec" value="${s.human_reaction_cooldown_sec ?? 45}"><small>防止连续刷屏点表情，保持克制与惊喜感</small></div>
+        <div class="field" style="display:flex;align-items:flex-end;gap:8px"><button class="btn btn-sm" type="button" onclick="refreshSoulStatusBox()">刷新心境/羁绊/贴纸状态</button><button class="btn btn-sm" type="button" onclick="syncStickerPacksNow()">立即同步贴纸包</button></div>
+      </div>
+      ${mkSwitch('human_stickers_enabled', '启用智能情绪贴纸（回复带贴图 / 纯贴图斗图 / 主动发贴图）', '按当下情绪与群聊语境自动挑选贴切贴纸，内置精选柴犬与官方贴纸包 + 避开近期复读', s.human_stickers_enabled !== false)}
+      ${mkSwitch('human_sticker_auto_collect', '默默自动收藏群友发出的贴纸扩充情绪库', '按贴纸自带 Emoji 自动归类到对应情绪池，越聊越懂本群斗图画风', s.human_sticker_auto_collect !== false)}
+      <div class="grid grid-2" style="margin:8px 0">
+        <div class="field"><label>已配置贴纸包列表（逗号分隔，可自由增删）</label><input class="input" name="human_sticker_packs" value="${esc(s.human_sticker_packs || 'ShibaDog,Shiba_Inu,UtyaDuck')}"></div>
+        <div class="field"><label>单群发送贴纸最短冷却（秒）</label><input class="input" type="number" min="15" max="3600" name="human_sticker_cooldown_sec" value="${s.human_sticker_cooldown_sec ?? 120}"></div>
+      </div>
+      <div style="margin:6px 0 10px;padding:10px 12px;border-radius:10px;background:var(--bg-input);border:1px solid var(--border)">
+        <div class="row-between" style="margin-bottom:6px">
+          <span style="font-size:12px;font-weight:650;color:var(--text-muted)">自由添加 / 管理 Telegram 贴纸包（不限定死内置三套）</span>
+          <span style="font-size:11.5px;color:var(--text-dim)">群里也可直接回复任意贴纸发 <code>/ccsticker addpack</code> 整套导入</span>
+        </div>
+        <div class="row" style="gap:8px;margin-bottom:8px">
+          <input id="new-sticker-pack-in" class="input flex-1" placeholder="粘贴贴纸包链接 https://t.me/addstickers/包名 或直接输入包名" />
+          <button class="btn btn-primary btn-sm" type="button" onclick="addStickerPackNow()">${ICONS.plus}<span>添加并同步</span></button>
+        </div>
+        <div id="sticker-packs-chips" class="stk-pack-list"><span style="font-size:12px;color:var(--text-dim)">加载已收录贴纸包…</span></div>
+      </div>
+      <hr style="border:none;border-top:1px solid var(--border);margin:14px 0">
+      <div style="font-weight:700;margin-bottom:8px">每日随机暖场热场 &amp; 冷场自动破冰找话题</div>
+      <div class="grid grid-2">
+        ${mkSwitch('human_daily_warmup_enabled', '每天在清醒时段随机自然暖场热场', '每天每群按随机时刻结合本群灵魂与当前人设冒泡聊一句（可带相关贴纸）', s.human_daily_warmup_enabled !== false)}
+        ${mkSwitch('human_idle_icebreak_enabled', '群聊长时间无人说话自动破冰找话题', '严守防尬底线：若上一条暖场没人接，绝不连环自言自语', s.human_idle_icebreak_enabled !== false)}
+      </div>
+      <div class="grid grid-4" style="margin:8px 0">
+        <div class="field"><label>冷场触发时长（小时）</label><input class="input" type="number" min="2" max="48" name="human_idle_icebreak_hours" value="${s.human_idle_icebreak_hours ?? 6}"></div>
+        <div class="field"><label>允许起始小时</label><input class="input" type="number" min="7" max="22" name="human_warmup_start_hour" value="${s.human_warmup_start_hour ?? 10}"></div>
+        <div class="field"><label>允许截止小时</label><input class="input" type="number" min="8" max="23" name="human_warmup_end_hour" value="${s.human_warmup_end_hour ?? 22}"></div>
+        <div class="field"><label>每群每日次数上限</label><input class="input" type="number" min="1" max="5" name="human_warmup_daily_limit" value="${s.human_warmup_daily_limit ?? 2}"></div>
+      </div>
+      <hr style="border:none;border-top:1px solid var(--border);margin:14px 0">
+      <div style="font-weight:700;margin-bottom:8px">多语言自动同语回复 &amp; 主人私聊翻译建议助手</div>
+      <div class="grid grid-2">
+        ${mkSwitch('multilingual_reply_enabled', '自动识别对方外语并用对应语言自然回复', '支持英/日/韩/俄/法/德/西/葡/意/泰/越/阿等语种，中文夹杂技术英文词绝不误判', s.multilingual_reply_enabled !== false)}
+        ${mkSwitch('multilingual_owner_dm_enabled', '收到外语消息同步私聊主人翻译与回复建议', '提供中文翻译、柴柴已回内容中文对照，以及 2–3 条可一键复制的同语言回复原文 + 中文解释', s.multilingual_owner_dm_enabled !== false)}
+      </div>
+      <div class="field" style="max-width:300px;margin:8px 0"><label>同一发言人私聊推送翻译防刷冷却（秒）</label><input class="input" type="number" min="5" max="600" name="multilingual_owner_dm_cooldown_sec" value="${s.multilingual_owner_dm_cooldown_sec ?? 25}"></div>
+      <div id="soul-status-box" style="margin:6px 0 12px;padding:10px 12px;border-radius:10px;background:var(--surface-2,rgba(128,128,128,.08));font-size:12.5px;color:var(--text-muted)">点击上方按钮或切换本页自动加载柴柴当前生物钟、动态心境、贴纸仓库与亲密度 TOP 榜…</div>
+      <hr style="border:none;border-top:1px solid var(--border);margin:14px 0">
       ${mkSwitch('enable_proactive_qa', '允许官方群未 @ 时对明确产品提问主动答疑', '仅在 group_mode=official 的官方群且单群开启主动答疑时生效', s.enable_proactive_qa)}
       ${mkSwitch('reply_quote_original', '回复时引用原消息', '开启后在群里精准 reply 提问者，避免上下文错位', s.reply_quote_original)}
       <div class="grid grid-3" style="margin-top:10px">
@@ -3464,8 +3613,8 @@ function renderSettings() {
       e.preventDefault();
       await saveSettingsForm(
         setForm,
-        ['whitelist_mode', 'allow_private_chat', 'private_owner_only', 'use_persona_temp', 'web_search_enabled', 'show_sources_footer', 'social_chime_enabled', 'learned_skills_enabled', 'learned_skills_allow_members', 'enable_proactive_qa', 'reply_quote_original', 'music_enabled', 'digest_enabled', 'digest_dm_action_cards', 'recap_allow_members', 'digest_image_enabled', 'digest_image_refine', 'feedback_capture_enabled', 'progress_auto_push', 'welcome_enabled_default', 'welcome_show_buttons', 'welcome_delete_previous', 'scheduled_greeting_enabled'],
-        ['llm_max_tokens', 'llm_timeout_sec', 'web_search_max_results', 'social_chime_cooldown_sec', 'social_followup_window_sec', 'owner_wait_sec', 'owner_active_quiet_sec', 'user_cooldown_sec', 'group_proactive_cooldown_sec', 'context_window_messages', 'music_max_upload_mb', 'music_user_cooldown_sec', 'music_group_per_minute', 'music_download_timeout_sec', 'digest_hour', 'digest_minute', 'recap_cooldown_sec', 'message_retention_days', 'welcome_auto_delete_sec', 'morning_hour', 'night_hour'],
+        ['whitelist_mode', 'allow_private_chat', 'private_owner_only', 'use_persona_temp', 'web_search_enabled', 'show_sources_footer', 'social_chime_enabled', 'learned_skills_enabled', 'learned_skills_allow_members', 'human_emotion_enabled', 'human_reactions_enabled', 'human_multi_bubble_enabled', 'human_typing_delay_enabled', 'human_stickers_enabled', 'human_sticker_auto_collect', 'human_daily_warmup_enabled', 'human_idle_icebreak_enabled', 'multilingual_reply_enabled', 'multilingual_owner_dm_enabled', 'enable_proactive_qa', 'reply_quote_original', 'music_enabled', 'digest_enabled', 'digest_dm_action_cards', 'recap_allow_members', 'digest_image_enabled', 'digest_image_refine', 'feedback_capture_enabled', 'progress_auto_push', 'welcome_enabled_default', 'welcome_show_buttons', 'welcome_delete_previous', 'scheduled_greeting_enabled'],
+        ['llm_max_tokens', 'llm_timeout_sec', 'web_search_max_results', 'social_chime_cooldown_sec', 'social_followup_window_sec', 'human_reaction_cooldown_sec', 'human_sticker_cooldown_sec', 'human_idle_icebreak_hours', 'human_warmup_start_hour', 'human_warmup_end_hour', 'human_warmup_daily_limit', 'multilingual_owner_dm_cooldown_sec', 'owner_wait_sec', 'owner_active_quiet_sec', 'user_cooldown_sec', 'group_proactive_cooldown_sec', 'context_window_messages', 'music_max_upload_mb', 'music_user_cooldown_sec', 'music_group_per_minute', 'music_download_timeout_sec', 'digest_hour', 'digest_minute', 'recap_cooldown_sec', 'message_retention_days', 'welcome_auto_delete_sec', 'morning_hour', 'night_hour'],
         ['llm_temperature']
       );
     };
@@ -3484,6 +3633,82 @@ function renderSettings() {
   }
   const llmIn = document.getElementById('llm-model-in');
   if (llmIn && s.llm_base_url) prefetchModels('llm');
+  if (state.settingsTab === 'gate') refreshSoulStatusBox();
+}
+
+async function refreshSoulStatusBox() {
+  const box = document.getElementById('soul-status-box');
+  if (!box) return;
+  try {
+    const res = await req('GET', '/api/soul/status');
+    const c = res.circadian || {};
+    const st = res.stats || {};
+    const stk = res.stickers || {};
+    const moods = (res.moods || []).slice(0, 4).map((m) =>
+      `<span class="pill" style="margin-right:6px">${esc(m.emoji || '')} ${esc(m.chat_title || m.chat_id)}：${esc(m.label || '')}</span>`
+    ).join('') || '<span>暂无活跃群心境波动（处于默认生物钟态）</span>';
+    const bonds = (res.top_bonds || []).slice(0, 6).map((b, i) => {
+      const nm = b.pet_name ? `${b.pet_name} (${b.user_name || ''})` : (b.user_name || `用户${b.user_id}`);
+      const lv = (b.tier && b.tier.level) || 1;
+      const tt = (b.tier && b.tier.title) || '';
+      return `#${i + 1} <b>${esc(nm)}</b> Lv.${lv} ${esc(tt)} (${b.affinity || 0}点)`;
+    }).join(' · ') || '暂无羁绊记录';
+    const packsTxt = (stk.packs || []).slice(0, 8).map((p) => `${esc(p.name)}(${p.count})`).join('、') || '待同步';
+    box.innerHTML = `
+      <div style="margin-bottom:4px"><b>生物钟</b>：${esc(c.weekday_cn || '')} ${esc(c.time_str || '')} · <b>${esc(c.label || '')}</b>（已建羁绊 <b>${st.users || 0}</b> 人 · 专属称呼 <b>${st.pet_names || 0}</b> 人 · 活跃牵挂 <b>${st.active_cares || 0}</b> 条）</div>
+      <div style="margin-bottom:4px"><b>贴纸仓库</b>：库存 <b>${stk.total || 0}</b> 张（群聊自学习 ${stk.learned || 0} 张 · 已发 ${stk.sent_total || 0} 次）· 贴纸包：${packsTxt}</div>
+      <div style="margin-bottom:4px"><b>近期群心境</b>：${moods}</div>
+      <div><b>亲密度 TOP 榜</b>：${bonds}</div>
+    `;
+    const chipsBox = document.getElementById('sticker-packs-chips');
+    if (chipsBox) {
+      const packs = stk.packs || [];
+      chipsBox.innerHTML = packs.length
+        ? packs.map((p) => `<span class="stk-pack-chip"><strong>${esc(p.name)}</strong><span style="color:var(--text-dim)">${p.count} 张</span><button type="button" title="移除该贴纸包" onclick="removeStickerPackNow('${esc(p.name)}')">×</button></span>`).join('')
+        : '<span style="font-size:12px;color:var(--text-dim)">尚未收录贴纸包，可在上方输入链接或包名立即添加</span>';
+    }
+  } catch (err) {
+    box.textContent = '情感状态加载失败：' + (err.message || err);
+  }
+}
+
+async function addStickerPackNow() {
+  const inp = document.getElementById('new-sticker-pack-in');
+  const val = (inp ? inp.value : '').trim();
+  if (!val) { toast('请先输入贴纸包名或 t.me/addstickers/ 链接', 'err'); return; }
+  try {
+    toast('正在拉取并收录贴纸包…');
+    const res = await req('POST', '/api/soul/stickers/add', { pack: val });
+    const r = res.result || {};
+    if (inp) inp.value = '';
+    const csvInp = document.querySelector('#set-form [name="human_sticker_packs"]');
+    if (csvInp && res.packs_csv !== undefined) csvInp.value = res.packs_csv;
+    toast(`已添加贴纸包 ${r.name || val}（入库 ${r.count || 0} 张）`);
+    refreshSoulStatusBox();
+  } catch (err) { toast(err.message, 'err'); }
+}
+
+async function removeStickerPackNow(packName) {
+  if (!confirm(`确定移除贴纸包「${packName}」并清理它的缓存贴纸吗？`)) return;
+  try {
+    const res = await req('POST', '/api/soul/stickers/delete', { pack: packName });
+    const csvInp = document.querySelector('#set-form [name="human_sticker_packs"]');
+    if (csvInp && res.packs_csv !== undefined) csvInp.value = res.packs_csv;
+    toast(`已移除贴纸包 ${packName}（清理 ${res.removed || 0} 张）`);
+    refreshSoulStatusBox();
+  } catch (err) { toast(err.message, 'err'); }
+}
+
+async function syncStickerPacksNow() {
+  const inp = document.querySelector('#set-form [name="human_sticker_packs"]');
+  const packs = inp ? inp.value : '';
+  try {
+    toast('正在同步贴纸包…');
+    const res = await req('POST', '/api/soul/stickers/sync', { packs });
+    const okCnt = (res.results || []).filter((r) => r.ok).reduce((a, b) => a + (b.count || 0), 0);
+    toast(`贴纸包同步完成，共入库 ${okCnt} 张贴纸`);
+    refreshSoulStatusBox();
+  } catch (err) { toast(err.message, 'err'); }
 }
 
 const IMG_MODEL_RE = /(image|img|dall-?e|flux|imagen|sd-|sdxl|stable-diffusion|midjourney|mj-|kolors|recraft|cogview|wanx|ideogram|seedream|jimeng|banana|nanobanana|hunyuan-image|playground|kling|aurora)/i;
@@ -4197,7 +4422,49 @@ async function pushDigest(btn) {
   finally { if (btn) btn.disabled = false; }
 }
 
-// ── Social Memory & Member Profiles (群友画像与默默学习) ────────
+// ── Social Memory & Member Profiles 2.0 (全新重设计：人物深度印象档案 + 群灵魂总纲 + 记忆库) ──
+const _PROF_AV_COLORS = ['#3b6ea5', '#4b7b6f', '#6d5c9a', '#8c5a46', '#3d7a8a', '#697a46', '#7d4e6b', '#4d658d'];
+function _avatarColorFor(uid) {
+  const n = Math.abs(Number(uid) || 0);
+  return _PROF_AV_COLORS[n % _PROF_AV_COLORS.length];
+}
+function _avatarInitial(name) {
+  const s = String(name || '?').trim();
+  const m = s.match(/[\u4e00-\u9fffA-Za-z0-9]/);
+  return (m ? m[0] : s.slice(0, 1) || '?').toUpperCase();
+}
+function _memberAvatarHtml(uid, name, { isOwner = false, mini = false, clickable = false } = {}) {
+  const numUid = Number(uid) || 0;
+  const avBg = isOwner ? '' : `background:${_avatarColorFor(numUid)}`;
+  const fallbackTxt = esc(_avatarInitial(name));
+  const imgTag = (numUid > 0 && numUid !== 1087968824)
+    ? `<img class="prof-avatar-img" loading="lazy" decoding="async" src="${API('/api/social/avatar/' + numUid)}" alt="" onload="this.classList.add('loaded')" onerror="this.remove()">`
+    : '';
+  const clickAttr = (clickable && numUid > 0 && numUid !== 1087968824)
+    ? ` onclick="refreshMemberAvatar(this, ${numUid})" title="点击刷新该群友最新 Telegram 头像"`
+    : '';
+  const crownTag = isOwner ? '<span class="prof-avatar-crown" title="唯一主人 / 开发者">👑</span>' : '';
+  return `<div class="prof-avatar-wrap${mini ? ' mini' : ''}"><div class="prof-avatar ${isOwner ? 'owner-av' : ''}" style="${avBg}"${clickAttr}><span>${fallbackTxt}</span>${imgTag}</div>${crownTag}</div>`;
+}
+function refreshMemberAvatar(boxEl, uid) {
+  const numUid = Number(uid) || 0;
+  if (!boxEl || numUid <= 0) return;
+  let img = boxEl.querySelector('img.prof-avatar-img');
+  if (!img) {
+    img = document.createElement('img');
+    img.className = 'prof-avatar-img';
+    img.decoding = 'async';
+    img.alt = '';
+    img.onload = function () { this.classList.add('loaded'); };
+    img.onerror = function () { this.remove(); toast('该群友暂未公开头像', 'err'); };
+    boxEl.appendChild(img);
+  } else {
+    img.classList.remove('loaded');
+    img.onerror = function () { this.remove(); toast('该群友暂未公开头像', 'err'); };
+  }
+  img.src = API(`/api/social/avatar/${numUid}?refresh=1&_t=${Date.now()}`);
+}
+
 function renderSocial() {
   const root = document.getElementById('view-root');
   const d = state.socialData || {};
@@ -4212,11 +4479,18 @@ function renderSocial() {
   const kw = (state.socialSearch || '').trim().toLowerCase();
   const catFilter = state.socialCatFilter || 'all';
   const curSort = state.socialSort || 'value';
+  const profRoleFilter = state.socialProfFilter || 'all'; // all | owner | deep | corrected
+  const showSettings = !!state.socialShowSettings;
   const chatNameMap = Object.fromEntries(chats.map((c) => [String(c.chat_id), c.title || String(c.chat_id)]));
 
+  const ownerCount = profiles.filter((p) => p.is_owner).length;
+  const deepCount = profiles.filter((p) => p.impression_summary || (p.behavior_metrics && p.behavior_metrics.analyzer_version >= 2)).length;
   const filteredProfs = profiles.filter((p) => {
+    if (profRoleFilter === 'owner' && !p.is_owner) return false;
+    if (profRoleFilter === 'deep' && !(p.impression_summary || (p.behavior_metrics && p.behavior_metrics.analyzer_version >= 2))) return false;
+    if (profRoleFilter === 'corrected' && !(p.correction_notes || p.denied_aliases)) return false;
     if (!kw) return true;
-    const hay = `${p.user_name || ''} ${p.aliases || ''} ${p.personality || ''} ${p.speaking_style || ''} ${p.expertise || ''} ${p.catchphrases || ''} ${p.social_bonds || ''} ${p.interests || ''} ${p.user_id || ''}`.toLowerCase();
+    const hay = `${p.user_name || ''} ${p.username || ''} ${p.aliases || ''} ${p.impression_summary || ''} ${p.personality || ''} ${p.speaking_style || ''} ${p.expertise || ''} ${p.catchphrases || ''} ${p.social_bonds || ''} ${p.interests || ''} ${p.memory_anchors || ''} ${p.user_id || ''}`.toLowerCase();
     return hay.includes(kw);
   });
   const filteredMems = memories.filter((m) => {
@@ -4226,21 +4500,17 @@ function renderSocial() {
     return hay.includes(kw);
   });
 
-  const catLabel = { fact: '群内干货', playbook: '实操攻略', lore: '黑话/花名', consensus: '群内共识', event: '近期事件' };
+  const catLabel = { fact: '群内干货', playbook: '实操攻略', lore: '黑话/典故', consensus: '群内共识', event: '近期事件' };
   const catClass = { fact: 'info', playbook: 'ok', lore: 'warn', consensus: 'ok', event: '' };
   const learnTargetCid = state.socialChatFilter !== 'all' ? state.socialChatFilter : (chats[0] ? String(chats[0].chat_id) : '');
-  const covSummary = coverage.slice(0, 3).map((cv) => {
-    const span = cv.min_ts ? `${fmtTime(cv.min_ts).slice(0, 10)} ~ ${fmtTime(cv.max_ts).slice(0, 10)}` : '暂无';
-    const memSpan = cv.mem_min_ts ? `记忆跨度 ${fmtTime(cv.mem_min_ts).slice(0, 10)} ~ ${fmtTime(cv.mem_max_ts).slice(0, 10)}` : '待蒸馏';
-    return `<span class="pill" style="margin-right:6px">${esc(chatNameMap[String(cv.chat_id)] || cv.chat_title || cv.chat_id)}：共 ${cv.total_msgs} 条历史（${span}）· ${memSpan} · 长期结晶 ${cv.memories_long_term}/${cv.memories_total}</span>`;
-  }).join('');
+
   const runningJobs = Object.values(jobs).filter((jb) => jb && jb.running);
   const jobBannerHtml = runningJobs.length ? `
-    <div class="card" style="margin-bottom:14px;border-left:3px solid var(--ok);background:var(--bg-muted)">
+    <div class="card" style="margin-bottom:14px;border-left:3px solid var(--accent);background:var(--bg-elev)">
       ${runningJobs.map((jb) => `
         <div class="row-between" style="gap:8px;flex-wrap:wrap">
-          <div><strong>🧪 ${esc(chatNameMap[String(jb.chat_id)] || jb.chat_id)}</strong> · ${esc(jb.phase || '后台蒸馏运行中…')}</div>
-          <div style="font-size:12px;color:var(--text-muted)">${esc(jb.detail || '页面每 3 秒自动刷新最新结晶，无需原地死等')}</div>
+          <div><strong>✨ ${esc(chatNameMap[String(jb.chat_id)] || jb.chat_id)}</strong> · ${esc(jb.phase || '后台深度分析中…')}</div>
+          <div style="font-size:12px;color:var(--text-muted)">${esc(jb.detail || '每 3 秒自动刷新最新结果')}</div>
         </div>
       `).join('')}
     </div>` : '';
@@ -4248,131 +4518,236 @@ function renderSocial() {
   if (runningJobs.length && state.section === 'social') {
     window._socialJobTimer = setTimeout(() => { if (state.section === 'social') loadSection('social', true); }, 3000);
   }
-  const distillCardsHtml = distillations.length ? `
-    <div class="stack" style="gap:10px;margin-bottom:14px">
-      ${distillations.slice(0, 3).map((ds) => `
-        <div class="card" style="border-left:3px solid var(--accent)">
+
+  const covHtml = coverage.slice(0, 3).map((cv) => {
+    const span = cv.min_ts ? `${fmtTime(cv.min_ts).slice(0, 10)} ~ ${fmtTime(cv.max_ts).slice(0, 10)}` : '暂无';
+    return `<span class="pill" style="margin-right:6px">${esc(chatNameMap[String(cv.chat_id)] || cv.chat_title || cv.chat_id)} · ${cv.total_msgs} 条历史（${span}）· 结晶 ${cv.memories_long_term}/${cv.memories_total}</span>`;
+  }).join('');
+
+  const soulCardsHtml = distillations.length ? distillations.slice(0, 2).map((ds) => {
+    const topicChips = String(ds.core_topics || '').split(/[、,，]+/).filter(Boolean).slice(0, 10)
+      .map((t) => `<span class="prof-chip">${esc(t.trim())}</span>`).join('') || '<span style="color:var(--text-dim)">待提炼</span>';
+    const slangChips = String(ds.slang_lexicon || '').split(/[；;\n]+/).filter(Boolean).slice(0, 8)
+      .map((t) => `<span class="prof-chip catch">${esc(t.trim())}</span>`).join('') || '<span style="color:var(--text-dim)">暂无</span>';
+    return `
+      <details class="soc-soul-card" ${distillations.length === 1 ? 'open' : ''}>
+        <summary style="cursor:pointer;list-style:none">
           <div class="row-between" style="gap:8px;flex-wrap:wrap">
             <div class="row" style="gap:8px">
-              <span class="pill info">第 v${ds.distill_version || 1} 代灵魂总纲</span>
-              <strong>${esc(chatNameMap[String(ds.chat_id)] || ds.chat_title || ds.chat_id)}</strong>
+              <span class="pill ok">第 v${ds.distill_version || 1} 代群灵魂总纲</span>
+              <strong style="font-size:14.5px">${esc(chatNameMap[String(ds.chat_id)] || ds.chat_title || ds.chat_id)}</strong>
             </div>
-            <div style="font-size:12px;color:var(--text-muted)">累计消化 ${ds.source_msg_count || 0} 条 · 提纯记忆 ${ds.memories_after || 0} 条 · ${fmtTime(ds.updated_at)}</div>
+            <div style="font-size:12px;color:var(--text-muted)">已消化 ${ds.source_msg_count || 0} 条 · 提纯 ${ds.memories_after || 0} 条记忆 · ${fmtTime(ds.updated_at)} ▾</div>
           </div>
-          ${ds.vibe_summary ? `<div style="margin-top:8px;font-size:13px;line-height:1.55"><span style="color:var(--text-muted)">群风与语感：</span>${esc(ds.vibe_summary)}</div>` : ''}
-          ${ds.core_topics ? `<div style="margin-top:6px;font-size:12.5px"><span style="color:var(--text-muted)">核心版图：</span>${esc(ds.core_topics)}</div>` : ''}
-          ${ds.slang_lexicon ? `<div style="margin-top:6px;font-size:12.5px"><span style="color:var(--text-muted)">黑话暗语：</span><code>${esc(ds.slang_lexicon)}</code></div>` : ''}
-          ${ds.social_graph ? `<div style="margin-top:6px;font-size:12.5px"><span style="color:var(--text-muted)">熟人图谱：</span>${esc(ds.social_graph)}</div>` : ''}
+        </summary>
+        <div class="soc-soul-grid">
+          <div class="soc-soul-box">
+            <div class="soc-soul-box-title">群风气质与语感</div>
+            <div class="soc-soul-box-body">${esc(ds.vibe_summary || '待提炼')}</div>
+          </div>
+          <div class="soc-soul-box">
+            <div class="soc-soul-box-title">熟人生态与担当图谱</div>
+            <div class="soc-soul-box-body">${esc(ds.social_graph || '待提炼')}</div>
+          </div>
+          <div class="soc-soul-box">
+            <div class="soc-soul-box-title">长期核心话题版图</div>
+            <div class="prof-chip-row">${topicChips}</div>
+          </div>
+          <div class="soc-soul-box">
+            <div class="soc-soul-box-title">本群历代黑话与老梗词典</div>
+            <div class="prof-chip-row">${slangChips}</div>
+          </div>
         </div>
-      `).join('')}
-    </div>` : '';
+      </details>`;
+  }).join('') : '';
+
+  const renderProfileCard = (p) => {
+    const bm = p.behavior_metrics || {};
+    const bond = p.bond || {};
+    const tier = bond.tier || {};
+    const isOwner = !!p.is_owner;
+    const isV2 = !!(p.impression_summary || (bm && bm.analyzer_version >= 2));
+    const displayName = p.user_name || ('UID ' + p.user_id);
+    const catches = String(p.catchphrases || '').split(/[、,，]+/).map((s) => s.trim()).filter(Boolean);
+    const interests = String(p.interests || '').split(/[、,，]+/).map((s) => s.trim()).filter(Boolean);
+    const aliases = String(p.aliases || '').split(/[、,，]+/).map((s) => s.trim()).filter(Boolean);
+    const anchors = String(p.memory_anchors || '').split('\n').map((s) => s.trim()).filter(Boolean);
+    const quotes = String(p.sample_quotes || '').split('\n').map((s) => s.trim()).filter(Boolean);
+    const partners = Array.isArray(bm.top_partners) ? bm.top_partners : [];
+    const safeJson = JSON.stringify(p).replace(/'/g, '&#39;');
+
+    return `
+      <div class="prof-card ${isOwner ? 'is-owner' : ''}">
+        <div class="prof-top">
+          ${_memberAvatarHtml(p.user_id, displayName, { isOwner, clickable: true })}
+          <div class="prof-ident">
+            <div class="prof-name-row">
+              <span class="prof-name">${esc(displayName)}</span>
+              ${isOwner ? '<span class="prof-owner-badge">👑 唯一主人 / 开发者</span>' : ''}
+              ${isV2 ? '<span class="pill ok" style="font-size:10.5px">深度侧写 v2</span>' : '<span class="pill" style="font-size:10.5px">待重塑</span>'}
+              ${bond.affinity > 0 ? `<span class="pill info" style="font-size:10.5px">Lv.${tier.level || 1} ${esc(tier.title || '')} · ${bond.affinity}</span>` : ''}
+            </div>
+            <div class="prof-meta-row">
+              <span>${esc(chatNameMap[String(p.chat_id)] || p.chat_id)}</span>
+              ${p.username ? `<span>@${esc(p.username)}</span>` : ''}
+              <span>累计 <strong>${p.msg_count || bm.raw_total_msgs || 0}</strong> 条</span>
+              ${bm.length_style ? `<span>${esc(bm.length_style)}</span>` : ''}
+              ${bm.peak_period ? `<span>${esc(bm.peak_period)}</span>` : ''}
+            </div>
+            ${aliases.length ? `<div class="prof-chip-row" style="margin-top:6px"><span style="font-size:11px;color:var(--text-dim)">花名</span>${aliases.map((a) => `<span class="prof-chip">${esc(a)}</span>`).join('')}</div>` : ''}
+          </div>
+        </div>
+
+        ${p.impression_summary ? `<div class="prof-headline">「${esc(p.impression_summary)}」</div>` : ''}
+
+        <div class="prof-traits">
+          <div class="prof-trait-box">
+            <div class="prof-trait-lbl">性格底色</div>
+            <div class="prof-trait-val">${esc(p.personality || '待深度分析')}</div>
+          </div>
+          <div class="prof-trait-box">
+            <div class="prof-trait-lbl">说话节奏与习惯</div>
+            <div class="prof-trait-val">${esc(p.speaking_style || '待深度分析')}</div>
+          </div>
+        </div>
+
+        ${(p.expertise || p.social_bonds) ? `
+          <div class="prof-traits">
+            ${p.expertise ? `<div class="prof-trait-box"><div class="prof-trait-lbl">擅长领域 / 群内担当</div><div class="prof-trait-val">${esc(p.expertise)}</div></div>` : ''}
+            ${p.social_bonds ? `<div class="prof-trait-box"><div class="prof-trait-lbl">熟人互动网</div><div class="prof-trait-val">${esc(p.social_bonds)}</div></div>` : ''}
+          </div>
+        ` : ''}
+
+        ${(catches.length || interests.length) ? `
+          <div style="display:flex;flex-direction:column;gap:6px">
+            ${catches.length ? `<div class="prof-chip-row"><span style="font-size:11.5px;color:var(--text-dim);margin-right:2px">真口头禅</span>${catches.map((c) => `<span class="prof-chip catch">${esc(c)}</span>`).join('')}</div>` : ''}
+            ${interests.length ? `<div class="prof-chip-row"><span style="font-size:11.5px;color:var(--text-dim);margin-right:2px">长期关注</span>${interests.map((t) => `<span class="prof-chip">${esc(t)}</span>`).join('')}</div>` : ''}
+          </div>
+        ` : ''}
+
+        <details class="prof-details">
+          <summary>
+            <span>深度记忆锚点、行为指纹与原话采样${anchors.length ? `（${anchors.length} 条记忆）` : ''}</span>
+            <span style="font-size:11px;color:var(--text-dim)">展开 / 收起 ▾</span>
+          </summary>
+          <div class="prof-details-body">
+            ${p.relation_notes ? `<div><strong style="color:var(--text)">相处默契：</strong>${esc(p.relation_notes)}</div>` : ''}
+            ${anchors.length ? `<div><strong style="color:var(--text)">长期记忆锚点：</strong><ul class="prof-anchor-list">${anchors.map((a) => `<li>${esc(a)}</li>`).join('')}</ul></div>` : ''}
+            ${(bm.avg_chars || partners.length) ? `
+              <div class="prof-metrics-pills">
+                ${bm.active_days ? `<span class="pill">活跃 ${bm.active_days} 天</span>` : ''}
+                ${bm.avg_chars ? `<span class="pill">均长 ${bm.avg_chars} 字</span>` : ''}
+                ${bm.reply_ratio !== undefined ? `<span class="pill">接话率 ${Math.round((bm.reply_ratio || 0) * 100)}%</span>` : ''}
+                ${bm.question_ratio !== undefined ? `<span class="pill">提问率 ${Math.round((bm.question_ratio || 0) * 100)}%</span>` : ''}
+                ${partners.length ? `<span class="pill">常互动：${esc(partners.map((x) => `${x.name}(${x.count})`).join('、'))}</span>` : ''}
+              </div>
+            ` : ''}
+            ${quotes.length ? `<div style="padding:8px 10px;border-radius:8px;background:var(--bg-input);border:1px solid var(--border);color:var(--text-muted);line-height:1.6">${quotes.map((q) => `<div>「${esc(q)}」</div>`).join('')}</div>` : ''}
+            ${p.correction_notes ? `<div style="color:var(--warn)"><strong>已锁定澄清：</strong>${esc(p.correction_notes)}</div>` : ''}
+            ${p.denied_aliases ? `<div style="color:var(--danger)"><strong>已禁用错花名：</strong>${esc(p.denied_aliases)}</div>` : ''}
+          </div>
+        </details>
+
+        <div class="prof-foot">
+          <span>UID <code>${p.user_id}</code> · 更新于 ${fmtTime(p.updated_at)}</span>
+          <div class="row" style="gap:6px">
+            <button class="btn btn-sm" type="button" onclick="reanalyzeSingleProfile(${p.chat_id}, ${p.user_id}, this)">✨ 深度重析</button>
+            <button class="btn btn-sm" type="button" onclick='openSocialProfileModal(${safeJson})'>${ICONS.edit}<span>编辑</span></button>
+            <button class="btn btn-sm btn-danger" type="button" onclick="deleteSocialProfile(${p.chat_id}, ${p.user_id})">${ICONS.trash}</button>
+          </div>
+        </div>
+      </div>`;
+  };
 
   root.innerHTML = `
-    <div class="grid-4" style="margin-bottom:14px">
-      <div class="stat-card"><div class="stat-label">已学群友画像</div><div class="stat-value">${totals.profiles_total ?? profiles.length}</div><div class="stat-sub">按累计历史发言深度排序 · 跨期锚点融合</div></div>
-      <div class="stat-card"><div class="stat-label">跨全历史群记忆</div><div class="stat-value">${totals.memories_total ?? memories.length}</div><div class="stat-sub">长期永久结晶 <strong>${totals.memories_long_term ?? 0}</strong> 条（绝不因近期闲聊冲刷）</div></div>
-      <div class="stat-card"><div class="stat-label">后台静默学习</div><div class="stat-value" style="font-size:18px;color:${cfg.social_learning_enabled !== false ? 'var(--ok)' : 'var(--text-muted)'}">${cfg.social_learning_enabled !== false ? '持续运行中' : '已暂停'}</div><div class="stat-sub">每 ${cfg.social_learning_interval_min || 25} 分钟巡检 · 满 ${cfg.social_learning_min_msgs || 20} 条触发</div></div>
-      <div class="stat-card"><div class="stat-label">全历史检索融入</div><div class="stat-value" style="font-size:18px;color:${cfg.social_memory_inject_enabled !== false ? 'var(--ok)' : 'var(--text-muted)'}">${cfg.social_memory_inject_enabled !== false ? '全库召回开启' : '已关闭'}</div><div class="stat-sub">早期老梗与最新动态全跨度检索</div></div>
+    <div class="soc-kpi-strip">
+      <div class="soc-kpi">
+        <div class="soc-kpi-label"><span>人物印象档案</span><span>${ownerCount ? '👑 已认主' : '待重塑'}</span></div>
+        <div class="soc-kpi-val">${totals.profiles_total ?? profiles.length}</div>
+        <div class="soc-kpi-sub">深度侧写 v2：<strong>${deepCount}</strong> 人 · 主人置顶高亮</div>
+      </div>
+      <div class="soc-kpi">
+        <div class="soc-kpi-label"><span>跨全历史群记忆</span><span>长期防冲刷</span></div>
+        <div class="soc-kpi-val">${totals.memories_total ?? memories.length}</div>
+        <div class="soc-kpi-sub">长期永久结晶 <strong>${totals.memories_long_term ?? 0}</strong> 条</div>
+      </div>
+      <div class="soc-kpi">
+        <div class="soc-kpi-label"><span>后台自适应学习</span><span>${cfg.social_learning_enabled !== false ? '运行中' : '已暂停'}</span></div>
+        <div class="soc-kpi-val" style="font-size:17px;color:${cfg.social_learning_enabled !== false ? 'var(--accent)' : 'var(--text-muted)'}">${cfg.social_learning_enabled !== false ? `每 ${cfg.social_learning_interval_min || 25} 分钟` : '已关闭'}</div>
+        <div class="soc-kpi-sub">满 ${cfg.social_learning_min_msgs || 20} 条自动蒸馏 · 零流水账</div>
+      </div>
+      <div class="soc-kpi">
+        <div class="soc-kpi-label"><span>对话三层认知融入</span><span>${cfg.social_memory_inject_enabled !== false ? '开启' : '关闭'}</span></div>
+        <div class="soc-kpi-val" style="font-size:17px;color:${cfg.social_memory_inject_enabled !== false ? 'var(--accent)' : 'var(--text-muted)'}">${cfg.social_memory_inject_enabled !== false ? '全历史召回' : '已暂停'}</div>
+        <div class="soc-kpi-sub">总纲 + 人物深度印象 + 精华记忆</div>
+      </div>
     </div>
 
-    <div class="card" style="margin-bottom:14px">
-      ${covSummary ? `<div style="margin-bottom:10px;line-height:1.8">${covSummary}</div>` : ''}
-      <div class="row-between" style="flex-wrap:wrap;gap:10px">
-        <div class="row" style="flex-wrap:wrap;gap:8px;align-items:center">
-          <select class="select" style="width:auto;min-width:175px" onchange="state.socialChatFilter=this.value;loadSection('social', true)">
-            <option value="all" ${state.socialChatFilter === 'all' ? 'selected' : ''}>全部群组</option>
-            ${chats.map((c) => `<option value="${c.chat_id}" ${String(state.socialChatFilter) === String(c.chat_id) ? 'selected' : ''}>${esc(c.title || c.chat_id)}</option>`).join('')}
-          </select>
-          <select class="select" style="width:auto;min-width:185px" onchange="state.socialSort=this.value;loadSection('social', true)">
-            <option value="value" ${curSort === 'value' ? 'selected' : ''}>长期结晶与价值权重优先</option>
-            <option value="chronological" ${curSort === 'chronological' ? 'selected' : ''}>按历史时间从早到晚（早期优先）</option>
-            <option value="recent" ${curSort === 'recent' ? 'selected' : ''}>按最近更新优先</option>
-          </select>
-          <select class="select" style="width:auto;min-width:130px" onchange="state.socialCatFilter=this.value;renderSocial()">
-            <option value="all" ${catFilter === 'all' ? 'selected' : ''}>全部分类</option>
-            <option value="lore" ${catFilter === 'lore' ? 'selected' : ''}>黑话/典故</option>
-            <option value="playbook" ${catFilter === 'playbook' ? 'selected' : ''}>实操攻略</option>
-            <option value="consensus" ${catFilter === 'consensus' ? 'selected' : ''}>群内共识</option>
-            <option value="fact" ${catFilter === 'fact' ? 'selected' : ''}>群内干货</option>
-            <option value="event" ${catFilter === 'event' ? 'selected' : ''}>近期事件</option>
-          </select>
-          <input class="input" style="width:195px" placeholder="搜索昵称 / 老梗 / 干货" value="${esc(state.socialSearch)}" oninput="state.socialSearch=this.value;renderSocial()" />
-        </div>
-        <div class="row" style="gap:8px;flex-wrap:wrap">
-          <button class="btn btn-sm" type="button" ${!learnTargetCid ? 'disabled' : ''} onclick="triggerSocialLearn('${esc(learnTargetCid)}', this)">${ICONS.refresh}<span>增量学习新发言</span></button>
-          <button class="btn btn-sm" type="button" ${!learnTargetCid ? 'disabled' : ''} onclick="triggerSocialDistill('${esc(learnTargetCid)}', this, false)">${ICONS.spark || ICONS.refresh}<span>完全蒸馏提纯</span></button>
-          <button class="btn btn-primary btn-sm" type="button" ${!learnTargetCid ? 'disabled' : ''} onclick="triggerSocialDistill('${esc(learnTargetCid)}', this, true)">${ICONS.history || ICONS.spark}<span>全历史跨期回溯蒸馏</span></button>
-          <button class="btn btn-sm" type="button" onclick="openSocialMemoryModal()">${ICONS.plus}<span>手动补充群记忆</span></button>
-        </div>
+    <div class="soc-head-bar">
+      <div class="soc-filters">
+        <select class="select" style="width:auto;min-width:170px" onchange="state.socialChatFilter=this.value;loadSection('social', true)">
+          <option value="all" ${state.socialChatFilter === 'all' ? 'selected' : ''}>全部群组</option>
+          ${chats.map((c) => `<option value="${c.chat_id}" ${String(state.socialChatFilter) === String(c.chat_id) ? 'selected' : ''}>${esc(c.title || c.chat_id)}</option>`).join('')}
+        </select>
+        <input class="input" style="width:220px" placeholder="搜索昵称 / 灵魂印象 / 口头禅 / 黑话" value="${esc(state.socialSearch)}" oninput="state.socialSearch=this.value;renderSocial()" />
+        <button class="btn btn-sm" type="button" onclick="state.socialShowSettings=!state.socialShowSettings;renderSocial()">${showSettings ? '收起参数' : '学习参数 ▾'}</button>
       </div>
-      <form onsubmit="saveSocialSettings(event)" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--border);display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;align-items:end">
-        <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer">
-          <input type="checkbox" id="soc-en" ${cfg.social_learning_enabled !== false ? 'checked' : ''} />
-          <span>开启后台自适应学习</span>
-        </label>
-        <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer">
-          <input type="checkbox" id="soc-dist" ${cfg.social_distill_enabled !== false ? 'checked' : ''} />
-          <span>开启二阶段完全蒸馏归并</span>
-        </label>
-        <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer">
-          <input type="checkbox" id="soc-inj" ${cfg.social_memory_inject_enabled !== false ? 'checked' : ''} />
-          <span>聊天与爬楼三层蒸馏融入</span>
-        </label>
-        <div>
-          <label class="label" style="font-size:12px">巡检间隔（分钟）</label>
-          <input class="input" type="number" min="10" max="720" id="soc-int" value="${cfg.social_learning_interval_min || 25}" />
-        </div>
-        <div>
-          <label class="label" style="font-size:12px">增量学习触发发言数</label>
-          <input class="input" type="number" min="8" max="300" id="soc-min" value="${cfg.social_learning_min_msgs || 20}" />
-        </div>
-        <div>
-          <button class="btn btn-sm" type="submit">${ICONS.save}<span>保存学习设置</span></button>
-        </div>
-      </form>
+      <div class="soc-actions">
+        <button class="btn btn-primary btn-sm" type="button" ${!learnTargetCid ? 'disabled' : ''} onclick="triggerSocialProfileRebuild('${esc(learnTargetCid)}', this)">✨ 深度重塑全群画像</button>
+        <button class="btn btn-sm" type="button" ${!learnTargetCid ? 'disabled' : ''} onclick="triggerSocialDistill('${esc(learnTargetCid)}', this, false)">🧪 完全蒸馏</button>
+        <button class="btn btn-sm" type="button" ${!learnTargetCid ? 'disabled' : ''} onclick="triggerSocialDistill('${esc(learnTargetCid)}', this, true)">全历史回溯</button>
+        <button class="btn btn-sm" type="button" ${!learnTargetCid ? 'disabled' : ''} onclick="triggerSocialLearn('${esc(learnTargetCid)}', this)">${ICONS.refresh}<span>增量学习</span></button>
+        <button class="btn btn-sm" type="button" onclick="openSocialMemoryModal()">${ICONS.plus}<span>补记忆</span></button>
+      </div>
+      ${covHtml ? `<div style="width:100%;font-size:11.5px;line-height:1.9;padding-top:6px;border-top:1px solid var(--border)">${covHtml}</div>` : ''}
+      ${showSettings ? `
+        <form onsubmit="saveSocialSettings(event)" style="width:100%;margin-top:6px;padding-top:12px;border-top:1px solid var(--border);display:grid;grid-template-columns:repeat(auto-fit,minmax(185px,1fr));gap:10px;align-items:end">
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer"><input type="checkbox" id="soc-en" ${cfg.social_learning_enabled !== false ? 'checked' : ''} /><span>开启后台自适应学习</span></label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer"><input type="checkbox" id="soc-dist" ${cfg.social_distill_enabled !== false ? 'checked' : ''} /><span>开启二阶段完全蒸馏归并</span></label>
+          <label style="display:flex;align-items:center;gap:8px;font-size:13px;cursor:pointer"><input type="checkbox" id="soc-inj" ${cfg.social_memory_inject_enabled !== false ? 'checked' : ''} /><span>对话与爬楼三层融入</span></label>
+          <div><label class="label" style="font-size:11.5px">巡检间隔（分钟）</label><input class="input" type="number" min="10" max="720" id="soc-int" value="${cfg.social_learning_interval_min || 25}" /></div>
+          <div><label class="label" style="font-size:11.5px">触发学习发言数</label><input class="input" type="number" min="8" max="300" id="soc-min" value="${cfg.social_learning_min_msgs || 20}" /></div>
+          <div><button class="btn btn-primary btn-sm" type="submit">${ICONS.save}<span>保存设置</span></button></div>
+        </form>
+      ` : ''}
     </div>
 
     ${jobBannerHtml}
-    ${distillCardsHtml}
+    ${soulCardsHtml}
 
-    <div class="tabs" style="margin-bottom:14px">
-      <button class="tab ${state.socialSubTab === 'profiles' ? 'active' : ''}" type="button" onclick="state.socialSubTab='profiles';renderSocial()">群友性格与说话画像 (${filteredProfs.length})</button>
-      <button class="tab ${state.socialSubTab === 'memories' ? 'active' : ''}" type="button" onclick="state.socialSubTab='memories';renderSocial()">群聊干货与黑话记忆 (${filteredMems.length})</button>
+    <div class="row-between" style="margin-bottom:14px;gap:10px;flex-wrap:wrap">
+      <div class="sub-pills" style="margin-bottom:0">
+        <button class="sub-pill ${state.socialSubTab === 'profiles' ? 'active' : ''}" type="button" onclick="state.socialSubTab='profiles';renderSocial()">群友深度印象档案 <span class="cnt">${filteredProfs.length}</span></button>
+        <button class="sub-pill ${state.socialSubTab === 'memories' ? 'active' : ''}" type="button" onclick="state.socialSubTab='memories';renderSocial()">群聊干货与黑话记忆 <span class="cnt">${filteredMems.length}</span></button>
+      </div>
+      ${state.socialSubTab === 'profiles' ? `
+        <div class="row" style="gap:6px">
+          ${[['all', '全部成员'], ['owner', '👑 仅主人'], ['deep', '✨ 深度侧写 v2'], ['corrected', '🔒 已纠偏锁定']].map(([k, lb]) =>
+            `<button type="button" class="chip" style="${profRoleFilter === k ? 'border-color:var(--accent);color:var(--accent);background:var(--accent-soft)' : ''}" onclick="state.socialProfFilter='${k}';renderSocial()">${lb}</button>`
+          ).join('')}
+        </div>
+      ` : `
+        <div class="row" style="gap:6px;flex-wrap:wrap">
+          ${[['all', '全部'], ['lore', '黑话/典故'], ['playbook', '实操攻略'], ['consensus', '群内共识'], ['fact', '群内干货'], ['event', '近期事件']].map(([k, lb]) =>
+            `<button type="button" class="chip" style="${catFilter === k ? 'border-color:var(--accent);color:var(--accent);background:var(--accent-soft)' : ''}" onclick="state.socialCatFilter='${k}';renderSocial()">${lb}</button>`
+          ).join('')}
+          <select class="select" style="width:auto;min-width:155px;padding:4px 9px;font-size:12px" onchange="state.socialSort=this.value;loadSection('social', true)">
+            <option value="value" ${curSort === 'value' ? 'selected' : ''}>长期结晶权重优先</option>
+            <option value="chronological" ${curSort === 'chronological' ? 'selected' : ''}>按历史时间从早到晚</option>
+            <option value="recent" ${curSort === 'recent' ? 'selected' : ''}>按最近更新优先</option>
+          </select>
+        </div>
+      `}
     </div>
 
     ${state.socialSubTab === 'profiles' ? (
-      filteredProfs.length ? `
-        <div class="grid-2">
-          ${filteredProfs.map((p) => `
-            <div class="card" style="display:flex;flex-direction:column;gap:8px">
-              <div class="row-between">
-                <div>
-                  <div style="font-weight:700;font-size:15px">${esc(p.user_name || ('UID ' + p.user_id))} ${p.aliases ? `<span class="pill info" style="margin-left:6px">${esc(p.aliases)}</span>` : ''}</div>
-                  <div style="font-size:12px;color:var(--text-muted)">${esc(chatNameMap[String(p.chat_id)] || p.chat_id)} · UID <code>${p.user_id}</code> · 已分析 ${p.msg_count || 0} 条</div>
-                </div>
-                <div class="row" style="gap:6px">
-                  <button class="btn btn-sm" type="button" onclick='openSocialProfileModal(${JSON.stringify(p).replace(/'/g, "&#39;")})'>${ICONS.edit}<span>编辑</span></button>
-                  <button class="btn btn-sm btn-danger" type="button" onclick="deleteSocialProfile(${p.chat_id}, ${p.user_id})">${ICONS.trash}</button>
-                </div>
-              </div>
-              ${p.expertise ? `<div style="font-size:13px"><span style="color:var(--text-muted)">专长担当：</span><strong>${esc(p.expertise)}</strong></div>` : ''}
-              ${p.personality ? `<div style="font-size:13px"><span style="color:var(--text-muted)">性格特征：</span>${esc(p.personality)}</div>` : ''}
-              ${p.speaking_style ? `<div style="font-size:13px"><span style="color:var(--text-muted)">说话方式：</span>${esc(p.speaking_style)}</div>` : ''}
-              ${p.catchphrases ? `<div style="font-size:12.5px"><span style="color:var(--text-muted)">口头禅：</span><code>${esc(p.catchphrases)}</code></div>` : ''}
-              ${p.social_bonds ? `<div style="font-size:12.5px"><span style="color:var(--text-muted)">熟人关系：</span>${esc(p.social_bonds)}</div>` : ''}
-              ${p.interests ? `<div style="font-size:12px;color:var(--text-muted)">常聊领域：${p.interests.split(/[、,，]+/).filter(Boolean).map((t) => `<span class="pill" style="margin-right:4px">${esc(t.trim())}</span>`).join('')}</div>` : ''}
-              ${p.relation_notes ? `<div style="font-size:12px;color:var(--text-muted)">互动默契：${esc(p.relation_notes)}</div>` : ''}
-              ${p.sample_quotes ? `<div style="font-size:12px;padding:8px 10px;border-radius:8px;background:var(--bg-muted);color:var(--text-muted);white-space:pre-line">${esc(p.sample_quotes)}</div>` : ''}
-              <div style="font-size:11px;color:var(--text-dim);margin-top:auto">更新时间：${fmtTime(p.updated_at)}</div>
-            </div>
-          `).join('')}
-        </div>
-      ` : '<div class="empty">还没有该群的群友画像，点击上方「立即学习本群近期发言」即可基于历史聊天静默提炼！</div>'
+      filteredProfs.length ? `<div class="prof-grid">${filteredProfs.map(renderProfileCard).join('')}</div>`
+        : '<div class="empty">还没有匹配的群友深度印象档案，点击上方「✨ 深度重塑全群画像」即可基于全历史发言重新深度侧写！</div>'
     ) : (
       filteredMems.length ? `
         <div class="stack" style="gap:10px">
           ${filteredMems.map((m) => `
-            <div class="card" style="opacity:${m.enabled ? 1 : 0.58}">
+            <div class="mem-card cat-${esc(m.category || 'fact')}" style="opacity:${m.enabled ? 1 : 0.56}">
               <div class="row-between" style="gap:10px">
                 <div class="row" style="gap:8px;flex-wrap:wrap">
                   <span class="pill ${catClass[m.category] || ''}">${esc(catLabel[m.category] || m.category)}</span>
@@ -4386,18 +4761,44 @@ function renderSocial() {
                   <button class="btn btn-sm btn-danger" type="button" onclick="deleteSocialMemory(${m.id})">${ICONS.trash}</button>
                 </div>
               </div>
-              <div style="margin-top:8px;font-size:13px;line-height:1.55">${esc(m.content)}</div>
-              <div class="row" style="margin-top:8px;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--text-muted)">
-                ${m.who ? `<span>相关群友：${esc(m.who)}</span>` : ''}
-                ${m.keywords ? `<span>关键词：<code>${esc(m.keywords)}</code></span>` : ''}
-                <span style="margin-left:auto">首次记录：${fmtTime(m.created_at)} · 最近强化：${fmtTime(m.updated_at)}</span>
+              <div style="margin-top:8px;font-size:13px;line-height:1.6">${esc(m.content)}</div>
+              <div class="row" style="margin-top:10px;gap:6px;flex-wrap:wrap;font-size:11.5px;color:var(--text-muted)">
+                ${m.who ? String(m.who).split(/[、,，]+/).filter(Boolean).map((w) => `<span class="prof-chip">${esc(w.trim())}</span>`).join('') : ''}
+                ${m.keywords ? String(m.keywords).split(/[,，、]+/).filter(Boolean).slice(0, 6).map((k) => `<span class="prof-chip">#${esc(k.trim())}</span>`).join('') : ''}
+                <span style="margin-left:auto;color:var(--text-dim)">首记 ${fmtTime(m.created_at).slice(0, 10)} · 更新 ${fmtTime(m.updated_at)}</span>
               </div>
             </div>
           `).join('')}
         </div>
-      ` : '<div class="empty">暂未沉淀该群的记忆条目，点击「立即学习本群近期发言」或手动补充。</div>'
+      ` : '<div class="empty">暂未沉淀匹配的群聊记忆条目，点击「增量学习」或「补记忆」添加。</div>'
     )}
   `;
+}
+
+async function triggerSocialProfileRebuild(chatId, btn) {
+  if (!chatId) { toast('请先选择一个群组', 'err'); return; }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await req('POST', '/api/social/profiles/rebuild', { chat_id: chatId, max_users: 20, async_mode: true });
+    if (res.async) {
+      toast('已启动全群深度印象重塑（优先重析主人，自动洗净流水账与假口头禅）！');
+      await loadSection('social', true);
+      return;
+    }
+    toast('全群画像深度重塑完成');
+    await loadSection('social', true);
+  } catch (err) { toast(err.message, 'err'); }
+  finally { if (btn) btn.disabled = false; }
+}
+
+async function reanalyzeSingleProfile(chatId, userId, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '重析中…'; }
+  try {
+    await req('POST', `/api/social/profiles/${chatId}/${userId}/reanalyze`, {});
+    toast('已完成该成员的全历史深度印象重塑！');
+    await loadSection('social', true);
+  } catch (err) { toast(err.message, 'err'); }
+  finally { if (btn) { btn.disabled = false; btn.textContent = '✨ 深度重析'; } }
 }
 
 async function saveSocialSettings(e) {
@@ -4450,27 +4851,35 @@ async function triggerSocialLearn(chatId, btn) {
 }
 
 function openSocialProfileModal(p) {
-  openModal(`编辑群友画像 · ${p.user_name || p.user_id}`, `
+  openModal(`${p.is_owner ? '👑 编辑主人印象' : '编辑群友深度印象'} · ${p.user_name || p.user_id}`, `
     <form id="soc-pf-form" class="stack" style="gap:10px">
       <div class="grid-2">
         <div><label class="label">群昵称</label><input class="input" name="user_name" value="${esc(p.user_name || '')}" /></div>
         <div><label class="label">常用花名（顿号分隔）</label><input class="input" name="aliases" value="${esc(p.aliases || '')}" /></div>
       </div>
-      <div><label class="label">性格特征</label><textarea class="textarea" rows="2" name="personality">${esc(p.personality || '')}</textarea></div>
-      <div><label class="label">说话方式与节奏</label><textarea class="textarea" rows="2" name="speaking_style">${esc(p.speaking_style || '')}</textarea></div>
+      <div><label class="label">一句话灵魂印象</label><input class="input" name="impression_summary" value="${esc(p.impression_summary || '')}" placeholder="12-28字精准概括 TA 的神韵" /></div>
+      <div><label class="label">稳定性格底色（不要写某次聊天流水账）</label><textarea class="textarea" rows="2" name="personality">${esc(p.personality || '')}</textarea></div>
+      <div><label class="label">说话节奏与语言习惯</label><textarea class="textarea" rows="2" name="speaking_style">${esc(p.speaking_style || '')}</textarea></div>
       <div class="grid-2">
         <div><label class="label">专长与群内担当</label><input class="input" name="expertise" value="${esc(p.expertise || '')}" /></div>
-        <div><label class="label">口头禅（顿号分隔）</label><input class="input" name="catchphrases" value="${esc(p.catchphrases || '')}" /></div>
+        <div><label class="label">高频真口头禅（顿号分隔）</label><input class="input" name="catchphrases" value="${esc(p.catchphrases || '')}" /></div>
       </div>
-      <div><label class="label">熟人互动关系</label><input class="input" name="social_bonds" value="${esc(p.social_bonds || '')}" /></div>
-      <div><label class="label">常聊领域/兴趣</label><input class="input" name="interests" value="${esc(p.interests || '')}" /></div>
-      <div><label class="label">群内互动默契</label><input class="input" name="relation_notes" value="${esc(p.relation_notes || '')}" /></div>
+      <div class="grid-2">
+        <div><label class="label">熟人互动关系</label><input class="input" name="social_bonds" value="${esc(p.social_bonds || '')}" /></div>
+        <div><label class="label">长期关注领域</label><input class="input" name="interests" value="${esc(p.interests || '')}" /></div>
+      </div>
+      <div><label class="label">相处默契与接梗方式</label><input class="input" name="relation_notes" value="${esc(p.relation_notes || '')}" /></div>
+      <div><label class="label">长期记忆锚点（每行一条经典梗或个人偏好）</label><textarea class="textarea" rows="3" name="memory_anchors">${esc(p.memory_anchors || '')}</textarea></div>
+      <div class="grid-2">
+        <div><label class="label">已锁定澄清（后续学习绝对服从）</label><input class="input" name="correction_notes" value="${esc(p.correction_notes || '')}" /></div>
+        <div><label class="label">禁用错花名（顿号分隔，永不再学）</label><input class="input" name="denied_aliases" value="${esc(p.denied_aliases || '')}" /></div>
+      </div>
       <div><label class="label">代表说话风格原句</label><textarea class="textarea" rows="2" name="sample_quotes">${esc(p.sample_quotes || '')}</textarea></div>
     </form>
   `, async () => {
     const fd = new FormData(document.getElementById('soc-pf-form'));
     await req('PUT', `/api/social/profiles/${p.chat_id}/${p.user_id}`, Object.fromEntries(fd.entries()));
-    toast('群友画像已更新');
+    toast('深度印象档案已保存');
     await loadSection('social', true);
   });
 }
@@ -4560,7 +4969,7 @@ const WATCH_EVENT_LABEL = {
 };
 
 function renderWatch() {
-  const root = document.getElementById('page-content');
+  const root = document.getElementById('view-root');
   const d = state.watchData || { enabled: true, watches: [], events: [], groups: [], known_members: [] };
   const watches = d.watches || [];
   const events = d.events || [];
@@ -4718,7 +5127,7 @@ function renderWatch() {
       const hasActiveWatch = (dos.watches || []).some((w) => w.enabled);
       dossierHtml = `
         <div class="grid-4" style="margin-bottom:14px">
-          <div class="stat-box"><div class="stat-label">目标身份</div><div class="stat-val" style="font-size:16px">${esc(id.user_name)}</div><div style="font-size:11.5px;color:var(--text-dim)">${id.username ? `@${esc(id.username)} · ` : ''}ID ${id.user_id}</div></div>
+          <div class="stat-box"><div class="stat-label">目标身份</div><div style="display:flex;align-items:center;gap:10px;margin-top:4px">${_memberAvatarHtml(id.user_id, id.user_name, { mini: true })}<div><div class="stat-val" style="font-size:15px">${esc(id.user_name)}</div><div style="font-size:11.5px;color:var(--text-dim)">${id.username ? `@${esc(id.username)} · ` : ''}ID ${id.user_id}</div></div></div></div>
           <div class="stat-box"><div class="stat-label">跨群发言统计</div><div class="stat-val">${dos.total_messages}</div><div style="font-size:11.5px;color:var(--text-dim)">近30天 ${dos.recent_30d_messages} 条 · 出没 ${(dos.chats || []).length} 个群</div></div>
           <div class="stat-box"><div class="stat-label">最近现身</div><div class="stat-val" style="font-size:15px">${id.last_seen_at ? fmtTime(id.last_seen_at) : '-'}</div><div style="font-size:11.5px;color:var(--text-dim)">${esc(id.last_chat_title || '-')}</div></div>
           <div class="stat-box">
@@ -4983,13 +5392,13 @@ function renderPermissions() {
       <input type="checkbox" name="perm_key" value="${esc(p.key)}" style="margin-top:3px">
       <div>
         <div style="font-weight:600;font-size:13px">${esc(p.label)}</div>
-        <div class="muted" style="font-size:12px;margin-top:2px">${esc(p.desc)}</div>
+        <div style="font-size:12px;margin-top:2px;color:var(--text-muted)">${esc(p.desc)}</div>
       </div>
     </label>
   `).join('');
 
   const rowsHtml = !grants.length
-    ? `<div class="empty-state">当前尚未给其他群友开通额外权限。<br><span class="muted" style="font-size:12px">你可以直接在群里说：<code>柴柴 给 @小明 开通换人设和监视权限</code> 或在上方直接勾选开通。</span></div>`
+    ? `<div class="empty">当前尚未给其他群友开通额外权限。<br><span style="font-size:12px;color:var(--text-muted)">你可以直接在群里说：<code>柴柴 给 @小明 开通换人设和监视权限</code> 或在上方直接勾选开通。</span></div>`
     : grants.map((g) => {
         const scid = Number(g.scope_chat_id || 0);
         const scLbl = scid === 0 ? '全群通用' : `仅限群：${g.scope_chat_title || grpMap[String(scid)] || scid}`;
@@ -5001,21 +5410,26 @@ function renderPermissions() {
         return `
           <div style="padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--panel-2);margin-bottom:10px">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
-              <div>
-                <span style="font-weight:700;font-size:14px">${esc(g.user_name || ('用户' + g.user_id))}</span>
-                ${g.username ? `<span class="muted" style="margin-left:6px">@${esc(g.username)}</span>` : ''}
-                ${g.user_id ? `<code style="margin-left:6px;font-size:11px">${g.user_id}</code>` : ''}
-                <span class="badge" style="margin-left:8px">${esc(scLbl)}</span>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                ${_memberAvatarHtml(g.user_id, g.user_name || g.username || ('用户' + g.user_id), { mini: true })}
+                <div>
+                  <span style="font-weight:700;font-size:14px">${esc(g.user_name || ('用户' + g.user_id))}</span>
+                  ${g.username ? `<span style="margin-left:6px;color:var(--text-muted)">@${esc(g.username)}</span>` : ''}
+                  ${g.user_id ? `<code style="margin-left:6px;font-size:11px">${g.user_id}</code>` : ''}
+                  <span class="pill" style="margin-left:8px">${esc(scLbl)}</span>
+                </div>
               </div>
               <button type="button" class="btn btn-sm btn-danger" onclick="deleteGrant(${g.id}, '${esc(g.user_name || g.username || g.user_id)}')">收回全部</button>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:10px">${pills}</div>
-            ${g.note ? `<div class="muted" style="font-size:12px;margin-top:8px">备注：${esc(g.note)}</div>` : ''}
+            ${g.note ? `<div style="font-size:12px;margin-top:8px;color:var(--text-muted)">备注：${esc(g.note)}</div>` : ''}
           </div>
         `;
       }).join('');
 
-  $('#main-content').innerHTML = `
+  const root = document.getElementById('view-root');
+  if (!root) return;
+  root.innerHTML = `
     <div class="card">
       <div class="card-head">
         <div>
@@ -5080,9 +5494,9 @@ function renderPermissions() {
 function fillPermFromKnown(sel) {
   const opt = sel.options[sel.selectedIndex];
   if (!opt || !opt.value) return;
-  $('#perm-uid').value = opt.value;
-  $('#perm-un').value = opt.getAttribute('data-un') || '';
-  $('#perm-nm').value = opt.getAttribute('data-nm') || '';
+  document.getElementById('perm-uid').value = opt.value;
+  document.getElementById('perm-un').value = opt.getAttribute('data-un') || '';
+  document.getElementById('perm-nm').value = opt.getAttribute('data-nm') || '';
 }
 
 function setAllPermChecks(checked) {
@@ -5093,9 +5507,9 @@ async function submitPermForm(ev) {
   ev.preventDefault();
   const perms = Array.from(document.querySelectorAll('#perm-form input[name="perm_key"]:checked')).map((el) => el.value);
   if (!perms.length) { toast('请至少勾选 1 项权限', 'err'); return; }
-  const uid = Number(($('#perm-uid').value || '').trim() || 0);
-  const un = ($('#perm-un').value || '').trim().replace(/^@/, '');
-  const nm = ($('#perm-nm').value || '').trim();
+  const uid = Number((document.getElementById('perm-uid').value || '').trim() || 0);
+  const un = (document.getElementById('perm-un').value || '').trim().replace(/^@/, '');
+  const nm = (document.getElementById('perm-nm').value || '').trim();
   if (!uid && !un && !nm) { toast('请先选择群友或填写用户 ID / @用户名', 'err'); return; }
   try {
     const res = await req('POST', '/api/permissions', {
@@ -5103,8 +5517,8 @@ async function submitPermForm(ev) {
       username: un,
       user_name: nm,
       query: nm,
-      scope_chat_id: Number($('#perm-scope').value || 0),
-      note: ($('#perm-note').value || '').trim(),
+      scope_chat_id: Number(document.getElementById('perm-scope').value || 0),
+      note: (document.getElementById('perm-note').value || '').trim(),
       perms,
       mode: 'add',
     });

@@ -569,6 +569,44 @@ class Storage:
                 );
                 CREATE INDEX IF NOT EXISTS idx_user_perms_uid ON user_permissions(user_id, scope_chat_id);
                 CREATE INDEX IF NOT EXISTS idx_user_perms_uname ON user_permissions(username, scope_chat_id);
+
+                CREATE TABLE IF NOT EXISTS user_relationships (
+                    chat_id INTEGER NOT NULL,
+                    user_id INTEGER NOT NULL,
+                    user_name TEXT NOT NULL DEFAULT '',
+                    username TEXT NOT NULL DEFAULT '',
+                    pet_name TEXT NOT NULL DEFAULT '',
+                    affinity INTEGER NOT NULL DEFAULT 0,
+                    interactions_count INTEGER NOT NULL DEFAULT 0,
+                    streak_days INTEGER NOT NULL DEFAULT 0,
+                    last_day TEXT NOT NULL DEFAULT '',
+                    last_interaction_at REAL NOT NULL DEFAULT 0,
+                    last_affinity_gain_at REAL NOT NULL DEFAULT 0,
+                    last_user_mood TEXT NOT NULL DEFAULT 'neutral',
+                    last_mood_at REAL NOT NULL DEFAULT 0,
+                    warm_moments_json TEXT NOT NULL DEFAULT '[]',
+                    pending_care_json TEXT NOT NULL DEFAULT '[]',
+                    updated_at REAL NOT NULL DEFAULT 0,
+                    PRIMARY KEY (chat_id, user_id)
+                );
+                CREATE INDEX IF NOT EXISTS idx_user_rel_affinity ON user_relationships(chat_id, affinity DESC);
+                CREATE INDEX IF NOT EXISTS idx_user_rel_uid ON user_relationships(user_id, affinity DESC);
+
+                CREATE TABLE IF NOT EXISTS sticker_pool (
+                    file_unique_id TEXT PRIMARY KEY,
+                    file_id TEXT NOT NULL,
+                    emoji TEXT NOT NULL DEFAULT '',
+                    tags TEXT NOT NULL DEFAULT 'greeting',
+                    set_name TEXT NOT NULL DEFAULT '',
+                    chat_id INTEGER NOT NULL DEFAULT 0,
+                    source TEXT NOT NULL DEFAULT 'builtin_pack',
+                    use_count INTEGER NOT NULL DEFAULT 1,
+                    sent_count INTEGER NOT NULL DEFAULT 0,
+                    created_at REAL NOT NULL DEFAULT 0,
+                    updated_at REAL NOT NULL DEFAULT 0
+                );
+                CREATE INDEX IF NOT EXISTS idx_sticker_pool_set ON sticker_pool(set_name);
+                CREATE INDEX IF NOT EXISTS idx_sticker_pool_emoji ON sticker_pool(emoji);
                 """
             )
             # 无损扩展 chat_settings 列（单群精细管理 + 群定位模式 + 真人群友主动搭腔活跃度）
@@ -580,6 +618,7 @@ class Storage:
                 "proactive_enabled": "INTEGER NOT NULL DEFAULT 0",
                 "social_chime_enabled": "INTEGER NOT NULL DEFAULT 1",
                 "social_liveliness": "TEXT NOT NULL DEFAULT 'medium'",
+                "warmup_enabled": "INTEGER NOT NULL DEFAULT 1",
                 "owner_fallback_enabled": "INTEGER NOT NULL DEFAULT 0",
                 "music_enabled": "INTEGER NOT NULL DEFAULT 1",
                 "image_enabled": "INTEGER NOT NULL DEFAULT 1",
@@ -672,6 +711,12 @@ class Storage:
                 c.execute("ALTER TABLE member_profiles ADD COLUMN catchphrases TEXT NOT NULL DEFAULT ''")
             if "social_bonds" not in mp_cols:
                 c.execute("ALTER TABLE member_profiles ADD COLUMN social_bonds TEXT NOT NULL DEFAULT ''")
+            if "impression_summary" not in mp_cols:
+                c.execute("ALTER TABLE member_profiles ADD COLUMN impression_summary TEXT NOT NULL DEFAULT ''")
+            if "memory_anchors" not in mp_cols:
+                c.execute("ALTER TABLE member_profiles ADD COLUMN memory_anchors TEXT NOT NULL DEFAULT ''")
+            if "behavior_metrics_json" not in mp_cols:
+                c.execute("ALTER TABLE member_profiles ADD COLUMN behavior_metrics_json TEXT NOT NULL DEFAULT '{}'")
             # 无损扩展 group_memories 列（记录蒸馏代数等级 distilled_level）
             gm_cols = {r[1] for r in c.execute("PRAGMA table_info(group_memories)").fetchall()}
             if "distilled_level" not in gm_cols:
@@ -747,6 +792,7 @@ class Storage:
             "proactive_enabled": False,
             "social_chime_enabled": True,
             "social_liveliness": "medium",
+            "warmup_enabled": True,
             "owner_fallback_enabled": False,
             "music_enabled": True,
             "image_enabled": True,
@@ -775,8 +821,10 @@ class Storage:
         d["social_liveliness"] = raw_live if raw_live in {"low", "medium", "high"} else "medium"
         if d.get("social_chime_enabled") is None:
             d["social_chime_enabled"] = 1
+        if d.get("warmup_enabled") is None:
+            d["warmup_enabled"] = 1
         for bk in (
-            "muted", "music_muted", "qa_enabled", "proactive_enabled", "social_chime_enabled", "owner_fallback_enabled",
+            "muted", "music_muted", "qa_enabled", "proactive_enabled", "social_chime_enabled", "warmup_enabled", "owner_fallback_enabled",
             "music_enabled", "image_enabled", "movie_enabled", "vision_enabled", "fun_enabled",
             "portal_enabled", "feedback_enabled", "digest_enabled",
         ):
@@ -817,7 +865,7 @@ class Storage:
                         if k not in patch:
                             cur[k] = False
         for bk in (
-            "muted", "music_muted", "qa_enabled", "proactive_enabled", "social_chime_enabled", "owner_fallback_enabled",
+            "muted", "music_muted", "qa_enabled", "proactive_enabled", "social_chime_enabled", "warmup_enabled", "owner_fallback_enabled",
             "music_enabled", "image_enabled", "movie_enabled", "vision_enabled", "fun_enabled",
             "portal_enabled", "feedback_enabled", "digest_enabled",
         ):
@@ -851,17 +899,18 @@ class Storage:
             c.execute(
                 """INSERT INTO chat_settings(
                        chat_id, title, group_mode, muted, music_muted, qa_enabled, proactive_enabled,
-                       social_chime_enabled, social_liveliness,
+                       social_chime_enabled, social_liveliness, warmup_enabled,
                        owner_fallback_enabled, music_enabled, image_enabled,
                        movie_enabled, vision_enabled, fun_enabled, portal_enabled,
                        feedback_enabled, digest_enabled,
                        welcome_enabled, welcome_text, persona_id, proactive_cooldown_sec, notes, updated_at
-                   ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(chat_id) DO UPDATE SET
                        title=excluded.title, group_mode=excluded.group_mode,
                        muted=excluded.muted, music_muted=excluded.music_muted,
                        qa_enabled=excluded.qa_enabled, proactive_enabled=excluded.proactive_enabled,
                        social_chime_enabled=excluded.social_chime_enabled, social_liveliness=excluded.social_liveliness,
+                       warmup_enabled=excluded.warmup_enabled,
                        owner_fallback_enabled=excluded.owner_fallback_enabled, music_enabled=excluded.music_enabled,
                        image_enabled=excluded.image_enabled,
                        movie_enabled=excluded.movie_enabled, vision_enabled=excluded.vision_enabled,
@@ -874,7 +923,7 @@ class Storage:
                 (
                     chat_id, cur["title"], cur["group_mode"], int(cur["muted"]), int(cur["music_muted"]),
                     int(cur["qa_enabled"]), int(cur["proactive_enabled"]),
-                    int(cur["social_chime_enabled"]), cur["social_liveliness"],
+                    int(cur["social_chime_enabled"]), cur["social_liveliness"], int(cur["warmup_enabled"]),
                     int(cur["owner_fallback_enabled"]),
                     int(cur["music_enabled"]), int(cur["image_enabled"]),
                     int(cur["movie_enabled"]), int(cur["vision_enabled"]),
@@ -929,8 +978,10 @@ class Storage:
             r["social_liveliness"] = raw_lv if raw_lv in {"low", "medium", "high"} else "medium"
             if r.get("social_chime_enabled") is None:
                 r["social_chime_enabled"] = 1
+            if r.get("warmup_enabled") is None:
+                r["warmup_enabled"] = 1
             for bk in (
-                "muted", "music_muted", "qa_enabled", "proactive_enabled", "social_chime_enabled", "owner_fallback_enabled",
+                "muted", "music_muted", "qa_enabled", "proactive_enabled", "social_chime_enabled", "warmup_enabled", "owner_fallback_enabled",
                 "music_enabled", "image_enabled", "movie_enabled", "vision_enabled", "fun_enabled",
                 "portal_enabled", "feedback_enabled", "digest_enabled",
             ):
@@ -3470,6 +3521,9 @@ class Storage:
         expertise: str | None = None,
         catchphrases: str | None = None,
         social_bonds: str | None = None,
+        impression_summary: str | None = None,
+        memory_anchors: str | None = None,
+        behavior_metrics_json: str | None = None,
         msg_count: int | None = None,
         last_msg_id: int | None = None,
         confidence: float = 0.72,
@@ -3495,6 +3549,9 @@ class Storage:
             eff_exp = (str(expertise or "").strip() if expertise is not None else str(old_d.get("expertise") or ""))[:240]
             eff_catch = (str(catchphrases or "").strip() if catchphrases is not None else str(old_d.get("catchphrases") or ""))[:220]
             eff_bonds = (str(social_bonds or "").strip() if social_bonds is not None else str(old_d.get("social_bonds") or ""))[:240]
+            eff_imp = (str(impression_summary or "").strip() if impression_summary is not None else str(old_d.get("impression_summary") or ""))[:120]
+            eff_anchors = (str(memory_anchors or "").strip() if memory_anchors is not None else str(old_d.get("memory_anchors") or ""))[:600]
+            eff_metrics = (str(behavior_metrics_json or "{}").strip() if behavior_metrics_json is not None else str(old_d.get("behavior_metrics_json") or "{}"))[:1200]
             eff_cnt = int(msg_count) if msg_count is not None else int(old_d.get("msg_count") or 0)
             eff_last = max(int(old_d.get("last_msg_id") or 0), int(last_msg_id or 0))
             eff_conf = max(0.1, min(1.0, float(confidence or old_d.get("confidence") or 0.7)))
@@ -3502,9 +3559,9 @@ class Storage:
                 """INSERT INTO member_profiles
                    (chat_id, user_id, user_name, username, aliases, personality, speaking_style, interests,
                     relation_notes, sample_quotes, evidence_notes, correction_notes, denied_aliases,
-                    expertise, catchphrases, social_bonds,
+                    expertise, catchphrases, social_bonds, impression_summary, memory_anchors, behavior_metrics_json,
                     msg_count, last_msg_id, confidence, updated_at)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(chat_id, user_id) DO UPDATE SET
                     user_name=excluded.user_name,
                     username=excluded.username,
@@ -3520,6 +3577,9 @@ class Storage:
                     expertise=excluded.expertise,
                     catchphrases=excluded.catchphrases,
                     social_bonds=excluded.social_bonds,
+                    impression_summary=excluded.impression_summary,
+                    memory_anchors=excluded.memory_anchors,
+                    behavior_metrics_json=excluded.behavior_metrics_json,
                     msg_count=excluded.msg_count,
                     last_msg_id=excluded.last_msg_id,
                     confidence=excluded.confidence,
@@ -3527,7 +3587,7 @@ class Storage:
                 (
                     int(chat_id), int(user_id), eff_name, eff_uname, eff_aliases, eff_pers,
                     eff_style, eff_int, eff_rel, eff_quotes, eff_evid, eff_corr, eff_denied,
-                    eff_exp, eff_catch, eff_bonds,
+                    eff_exp, eff_catch, eff_bonds, eff_imp, eff_anchors, eff_metrics,
                     eff_cnt, eff_last, eff_conf, now,
                 ),
             )
@@ -3607,6 +3667,222 @@ class Storage:
                         break
         picked.sort(key=lambda x: float(x.get("created_at") or 0))
         return picked[-limit:]
+
+    def fetch_member_stratified_messages(
+        self,
+        *,
+        chat_id: int,
+        user_id: int,
+        max_msgs: int = 120,
+        bot_aliases: tuple[str, ...] = (),
+    ) -> tuple[list[dict], dict]:
+        """跨全历史（早期/中期/近期）分层抽取某位群友的真实聊天发言，并精准计算客观量化行为指纹（零幻觉）。"""
+        from collections import Counter
+        cid = int(chat_id)
+        uid = int(user_id)
+        lim = max(20, min(200, int(max_msgs or 120)))
+        aliases = tuple(bot_aliases or self.bot_aliases)
+        bot_names_low = {a.lower() for a in aliases if a} | {"柴柴", "chaichai"}
+
+        with self.connect() as c:
+            rows = c.execute(
+                """SELECT id, chat_id, message_id, user_id, user_name, username, text,
+                          reply_to_id, reply_to_user, reply_to_text, day, created_at
+                   FROM messages
+                   WHERE chat_id=? AND user_id=? AND is_bot=0 AND TRIM(text)!=''
+                   ORDER BY id DESC LIMIT 2000""",
+                (cid, uid),
+            ).fetchall()
+            # 同时抓取别人回复/提及该群友的片段（最多 25 条），辅助精准验证花名与群友对 TA 的真实印象
+            last_name = str(rows[0]["user_name"] or "") if rows else ""
+            mention_rows = []
+            if last_name and len(last_name.strip()) >= 2:
+                mention_rows = c.execute(
+                    """SELECT id, message_id, user_id, user_name, text, reply_to_user, created_at
+                       FROM messages
+                       WHERE chat_id=? AND user_id!=? AND is_bot=0
+                         AND (reply_to_user=? OR text LIKE ?)
+                       ORDER BY id DESC LIMIT 25""",
+                    (cid, uid, last_name, f"%{last_name}%"),
+                ).fetchall()
+
+        all_msgs = [dict(r) for r in reversed(rows)]
+        if not all_msgs:
+            return [], {}
+
+        # 过滤纯媒体占位、指令及专门调教/使唤机器人的功能句（防止把主人测试命令当成性格口头禅！）
+        valid_msgs: list[dict] = []
+        lengths: list[int] = []
+        days_set: set[str] = set()
+        hour_buckets = Counter()
+        partner_cnt = Counter()
+        phrase_cnt = Counter()
+        emoji_cnt = Counter()
+        reply_n = 0
+        q_n = 0
+        excl_n = 0
+        latest_uname = ""
+        latest_handle = ""
+
+        _CMD_TO_BOT_RE = re.compile(
+            r"^(?:@?[a-zA-Z0-9_]*chaichai[a-zA-Z0-9_]*|柴柴|小柴)[\s,，:：]*"
+            r"(?:换|切|给|取消|收回|开通|帮我监视|别监视|学个|忘掉|深度蒸馏|学习情况|重新|查一下|看看|爬楼|损他)",
+            re.I,
+        )
+        _WATER_STOP = frozenset({
+            "好", "好的", "嗯", "嗯嗯", "哦", "哦哦", "啊", "哈哈", "哈哈哈", "哈哈哈哈", "ok", "yes", "no",
+            "收到", "谢谢", "感谢", "来了", "早", "早安", "晚安", "可以", "确实", "行", "行吧", "不是",
+            "是的", "对", "对的", "没有", "不知道", "没事", "加油", "牛", "666", "+1", "1", "？", "?",
+        })
+        _EMOJI_FIND_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
+
+        for m in all_msgs:
+            if m.get("user_name"):
+                latest_uname = str(m["user_name"]).strip()[:64]
+            if m.get("username"):
+                latest_handle = str(m["username"]).strip()[:64]
+            txt = " ".join(str(m.get("text") or "").split()).strip()
+            if not txt or txt in _MEDIA_PLACEHOLDERS:
+                continue
+            if txt.startswith("/") or is_command_message(txt, bot_aliases=aliases):
+                continue
+            if _CMD_TO_BOT_RE.match(txt):
+                continue
+            if re.fullmatch(r"https?://\S+", txt):
+                continue
+
+            valid_msgs.append(m)
+            lengths.append(len(txt))
+            if m.get("day"):
+                days_set.add(str(m["day"]))
+            try:
+                h = datetime.fromtimestamp(float(m.get("created_at") or 0), self.tz).hour
+            except Exception:
+                h = 12
+            if 0 <= h <= 5:
+                hour_buckets["深夜夜猫党(00-05)"] += 1
+            elif 6 <= h <= 11:
+                hour_buckets["早起上午党(06-11)"] += 1
+            elif 12 <= h <= 17:
+                hour_buckets["午后摸鱼党(12-17)"] += 1
+            else:
+                hour_buckets["晚间黄金党(18-23)"] += 1
+
+            r_user = str(m.get("reply_to_user") or "").strip()
+            if r_user or int(m.get("reply_to_id") or 0) > 0:
+                reply_n += 1
+                if r_user and r_user.lower() not in bot_names_low and r_user != latest_uname:
+                    partner_cnt[r_user[:20]] += 1
+            if "?" in txt or "？" in txt or any(k in txt for k in ("怎么", "为啥", "为什么", "啥意思", "真的假的")):
+                q_n += 1
+            if "!" in txt or "！" in txt:
+                excl_n += 1
+            for em in _EMOJI_FIND_RE.findall(txt)[:3]:
+                emoji_cnt[em] += 1
+
+            # 统计真实重复出现的短句/口头禅候选（2–8 字，排除包含柴柴、URL、数字/版本号、@提及/#标签、纯英文技术缩写与水词）
+            low_t = txt.lower()
+            _ASCII_SLANG_ALLOW = frozenset({"qs", "nb", "yyds", "xswl", "tql", "bd", "wtf", "omg", "bruh", "gg", "emo", "rip"})
+            if not any(bn in low_t for bn in bot_names_low) and "http" not in low_t:
+                segs = [s.strip(" ，,。!！?？~～.…\"'「」") for s in re.split(r"[，,。!！?？；;\s]+", txt) if s.strip()]
+                for seg in segs:
+                    sl = seg.lower()
+                    if not (2 <= len(seg) <= 8) or sl in _WATER_STOP:
+                        continue
+                    if seg.startswith(("@", "#")) or re.fullmatch(r"[\d.\-+:_/%]+", seg):
+                        continue
+                    # 纯 ASCII 词默认是技术缩写/产品名/随机券码，只保留公认网络口癖
+                    if seg.isascii() and sl not in _ASCII_SLANG_ALLOW:
+                        continue
+                    phrase_cnt[seg] += 1
+
+        if not valid_msgs:
+            return [], {}
+
+        total_n = len(valid_msgs)
+        avg_len = round(sum(lengths) / max(1, total_n), 1)
+        if avg_len <= 10.5:
+            len_style = "极简短句派"
+        elif avg_len <= 24.0:
+            len_style = "利落口语派"
+        else:
+            len_style = "详述表达派"
+        peak_period = hour_buckets.most_common(1)[0][0] if hour_buckets else "全天随机"
+        top_partners = [{"name": nm, "count": cnt} for nm, cnt in partner_cnt.most_common(4) if cnt >= 2]
+        real_catchphrases = [
+            {"phrase": ph, "count": cnt}
+            for ph, cnt in phrase_cnt.most_common(12)
+            if cnt >= 3
+        ][:8]
+        top_emojis = [em for em, cnt in emoji_cnt.most_common(4) if cnt >= 3]
+
+        # 跨早期/中期/近期三段均匀分层抽样（优先保留有信息量的实质发言 + 少量带回复链的互动句）
+        if len(valid_msgs) <= lim:
+            sampled = valid_msgs
+        else:
+            n = len(valid_msgs)
+            thirds = [valid_msgs[: n // 3], valid_msgs[n // 3 : (2 * n) // 3], valid_msgs[(2 * n) // 3 :]]
+            per = max(10, lim // 3)
+            sampled = []
+            for seg_msgs in thirds:
+                if len(seg_msgs) <= per:
+                    sampled.extend(seg_msgs)
+                    continue
+                # 一半按信息量挑实质发言，一半均匀时间抽样保持日常真实感
+                rich = sorted(seg_msgs, key=lambda x: (len(str(x.get("text") or "")), int(bool(x.get("reply_to_user")))), reverse=True)[: per // 2]
+                rich_ids = {int(x["id"]) for x in rich}
+                rem = [x for x in seg_msgs if int(x["id"]) not in rich_ids]
+                need = per - len(rich)
+                step = len(rem) / max(1, need)
+                even = [rem[min(len(rem) - 1, int(i * step))] for i in range(need)] if rem else []
+                sub = sorted(rich + even, key=lambda x: int(x["id"]))
+                sampled.extend(sub)
+            sampled = sorted(sampled, key=lambda x: int(x["id"]))[:lim]
+
+        metrics = {
+            "user_name": latest_uname,
+            "username": latest_handle,
+            "total_msgs": total_n,
+            "raw_total_msgs": len(all_msgs),
+            "active_days": len(days_set),
+            "first_seen_at": float(all_msgs[0].get("created_at") or 0),
+            "last_seen_at": float(all_msgs[-1].get("created_at") or 0),
+            "last_msg_id": int(all_msgs[-1].get("id") or 0),
+            "avg_chars": avg_len,
+            "length_style": len_style,
+            "peak_period": peak_period,
+            "reply_ratio": round(reply_n / max(1, total_n), 2),
+            "question_ratio": round(q_n / max(1, total_n), 2),
+            "excl_ratio": round(excl_n / max(1, total_n), 2),
+            "top_partners": top_partners,
+            "real_catchphrases": real_catchphrases,
+            "top_emojis": top_emojis,
+            "others_mentions": [
+                {
+                    "who": str(r["user_name"] or "")[:20],
+                    "text": " ".join(str(r["text"] or "").split())[:90],
+                }
+                for r in mention_rows[:12]
+            ],
+        }
+        return sampled, metrics
+
+    def list_top_chat_speakers(self, chat_id: int, *, min_msgs: int = 5, limit: int = 30) -> list[dict]:
+        """按累计真实发言数列出群内最活跃成员（供全群深度重塑画像使用，包含主人）。"""
+        with self.connect() as c:
+            rows = c.execute(
+                """SELECT user_id, MAX(user_name) AS user_name, MAX(username) AS username,
+                          COUNT(*) AS msg_count, MAX(id) AS last_id
+                   FROM messages
+                   WHERE chat_id=? AND is_bot=0 AND user_id > 0 AND user_id NOT IN (1087968824, 777000)
+                     AND TRIM(text)!=''
+                   GROUP BY user_id
+                   HAVING COUNT(*) >= ?
+                   ORDER BY COUNT(*) DESC
+                   LIMIT ?""",
+                (int(chat_id), max(1, int(min_msgs)), max(1, min(100, int(limit)))),
+            ).fetchall()
+        return [dict(r) for r in rows]
 
     def find_mentioned_member_profiles(
         self,
@@ -5643,6 +5919,489 @@ class Storage:
         with self.connect() as c:
             cur = c.execute("DELETE FROM user_permissions WHERE id=?", (int(grant_id),))
             return cur.rowcount > 0
+
+    # ── Human Soul 2.0: User Relationships, Affinity & Pending Care ──
+    @staticmethod
+    def _decode_relationship_row(row: sqlite3.Row | None, *, now: float | None = None) -> dict | None:
+        if row is None:
+            return None
+        d = dict(row)
+        ts = float(now if now is not None else time.time())
+        try:
+            moments = json.loads(str(d.get("warm_moments_json") or "[]"))
+            if not isinstance(moments, list):
+                moments = []
+        except Exception:
+            moments = []
+        try:
+            cares_raw = json.loads(str(d.get("pending_care_json") or "[]"))
+            if not isinstance(cares_raw, list):
+                cares_raw = []
+        except Exception:
+            cares_raw = []
+        cares = [
+            c
+            for c in cares_raw
+            if isinstance(c, dict) and (float(c.get("expires_at") or 0.0) <= 0 or float(c.get("expires_at") or 0.0) >= ts)
+        ]
+        d["warm_moments"] = moments[-6:]
+        d["pending_care"] = cares[-4:]
+        return d
+
+    def get_relationship(self, chat_id: int, user_id: int, *, now: float | None = None) -> dict | None:
+        if not user_id:
+            return None
+        with self.connect() as c:
+            row = c.execute(
+                "SELECT * FROM user_relationships WHERE chat_id=? AND user_id=?",
+                (int(chat_id), int(user_id)),
+            ).fetchone()
+            return self._decode_relationship_row(row, now=now)
+
+    def get_user_relationship_summary(self, user_id: int, *, now: float | None = None) -> dict:
+        """汇总同一位用户在跨群/私聊的羁绊总览、最近专属称呼与有效未完牵挂。"""
+        if not user_id:
+            return {}
+        ts = float(now if now is not None else time.time())
+        with self.connect() as c:
+            rows = c.execute(
+                "SELECT * FROM user_relationships WHERE user_id=? ORDER BY updated_at DESC",
+                (int(user_id),),
+            ).fetchall()
+        if not rows:
+            return {}
+        total_aff = 0
+        total_cnt = 0
+        max_streak = 0
+        last_at = 0.0
+        pet_name = ""
+        cares: list[dict] = []
+        seen_cid: set[str] = set()
+        for r in rows:
+            d = self._decode_relationship_row(r, now=ts) or {}
+            total_aff += int(d.get("affinity") or 0)
+            total_cnt += int(d.get("interactions_count") or 0)
+            max_streak = max(max_streak, int(d.get("streak_days") or 0))
+            last_at = max(last_at, float(d.get("last_interaction_at") or 0.0))
+            if not pet_name and str(d.get("pet_name") or "").strip():
+                pet_name = str(d.get("pet_name") or "").strip()
+            for item in d.get("pending_care") or []:
+                ck = str(item.get("id") or item.get("summary") or "")
+                if ck and ck not in seen_cid:
+                    seen_cid.add(ck)
+                    cares.append(item)
+        return {
+            "user_id": int(user_id),
+            "total_affinity": total_aff,
+            "total_interactions": total_cnt,
+            "max_streak": max_streak,
+            "last_interaction_at": last_at,
+            "pet_name": pet_name,
+            "pending_care": cares[:4],
+        }
+
+    def touch_relationship(
+        self,
+        *,
+        chat_id: int,
+        user_id: int,
+        user_name: str,
+        username: str = "",
+        affinity_delta: int = 2,
+        user_mood: str = "neutral",
+        warm_moment: str = "",
+        consume_care_ids: list[str] | None = None,
+        gain_cooldown_sec: float = 45.0,
+        now: float | None = None,
+    ) -> dict | None:
+        """原子记录一次真实互动：防刷增长亲密度、统计连续天数、记暖心瞬间并核销已回访牵挂。"""
+        if not user_id:
+            return None
+        ts = float(now if now is not None else time.time())
+        today = self.day_key(ts)
+        yesterday = self.day_key(ts - 86400.0)
+        cid = int(chat_id)
+        uid = int(user_id)
+        disp = str(user_name or "").strip()[:64] or f"用户{uid}"
+        un = str(username or "").strip().lstrip("@").lower()[:64]
+        consume_set = {str(x) for x in (consume_care_ids or []) if x}
+
+        with self.connect() as c:
+            row = c.execute(
+                "SELECT * FROM user_relationships WHERE chat_id=? AND user_id=?",
+                (cid, uid),
+            ).fetchone()
+            old = self._decode_relationship_row(row, now=ts) if row else None
+            if old:
+                prev_aff = int(old.get("affinity") or 0)
+                prev_cnt = int(old.get("interactions_count") or 0)
+                prev_streak = int(old.get("streak_days") or 0)
+                prev_day = str(old.get("last_day") or "")
+                prev_gain_at = float(old.get("last_affinity_gain_at") or 0.0)
+                pet_name = str(old.get("pet_name") or "")
+                moments = list(old.get("warm_moments") or [])
+                cares = list(old.get("pending_care") or [])
+            else:
+                prev_aff = 0
+                prev_cnt = 0
+                prev_streak = 0
+                prev_day = ""
+                prev_gain_at = 0.0
+                pet_name = ""
+                moments = []
+                cares = []
+
+            # 连续互动天数更新
+            if prev_day == today:
+                streak = max(1, prev_streak)
+            elif prev_day == yesterday:
+                streak = prev_streak + 1
+            else:
+                streak = 1
+
+            # 亲密度增减（45 秒防刷冷却；每天首次互动额外 +3 连击暖心加成）
+            delta = int(affinity_delta or 0)
+            new_gain_at = prev_gain_at
+            if delta > 0:
+                if prev_gain_at <= 0 or (ts - prev_gain_at) >= float(gain_cooldown_sec):
+                    daily_bonus = 3 if (prev_day != today and prev_cnt > 0) else 0
+                    new_aff = max(0, prev_aff + min(12, delta) + daily_bonus)
+                    new_gain_at = ts
+                else:
+                    new_aff = prev_aff
+            else:
+                new_aff = max(0, prev_aff + delta)
+
+            if warm_moment and str(warm_moment).strip():
+                note_s = str(warm_moment).strip()[:64]
+                if not moments or str(moments[-1].get("note") or "") != note_s:
+                    moments.append({"day": today, "note": note_s, "ts": ts})
+                    moments = moments[-6:]
+
+            if consume_set:
+                cares = [item for item in cares if str(item.get("id") or "") not in consume_set]
+
+            mood_clean = str(user_mood or "neutral").strip()[:24] or "neutral"
+            mood_at = ts if mood_clean != "neutral" else float((old or {}).get("last_mood_at") or 0.0)
+            final_mood = mood_clean if mood_clean != "neutral" else str((old or {}).get("last_user_mood") or "neutral")
+
+            c.execute(
+                """INSERT INTO user_relationships(
+                    chat_id, user_id, user_name, username, pet_name, affinity, interactions_count,
+                    streak_days, last_day, last_interaction_at, last_affinity_gain_at,
+                    last_user_mood, last_mood_at, warm_moments_json, pending_care_json, updated_at
+                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(chat_id, user_id) DO UPDATE SET
+                    user_name=excluded.user_name,
+                    username=CASE WHEN excluded.username!='' THEN excluded.username ELSE user_relationships.username END,
+                    affinity=excluded.affinity,
+                    interactions_count=excluded.interactions_count,
+                    streak_days=excluded.streak_days,
+                    last_day=excluded.last_day,
+                    last_interaction_at=excluded.last_interaction_at,
+                    last_affinity_gain_at=excluded.last_affinity_gain_at,
+                    last_user_mood=excluded.last_user_mood,
+                    last_mood_at=excluded.last_mood_at,
+                    warm_moments_json=excluded.warm_moments_json,
+                    pending_care_json=excluded.pending_care_json,
+                    updated_at=excluded.updated_at""",
+                (
+                    cid, uid, disp, un, pet_name, new_aff, prev_cnt + 1,
+                    streak, today, ts, new_gain_at,
+                    final_mood, mood_at,
+                    json.dumps(moments, ensure_ascii=False),
+                    json.dumps(cares, ensure_ascii=False),
+                    ts,
+                ),
+            )
+            # 若跨群核销了牵挂，顺手清理同用户在其他会话里的相同 care_id，防止跨群重复问同一件事
+            if consume_set:
+                other_rows = c.execute(
+                    "SELECT chat_id, pending_care_json FROM user_relationships WHERE user_id=? AND chat_id!=?",
+                    (uid, cid),
+                ).fetchall()
+                for o_r in other_rows:
+                    try:
+                        o_cares = json.loads(str(o_r["pending_care_json"] or "[]"))
+                    except Exception:
+                        o_cares = []
+                    if isinstance(o_cares, list) and any(str(x.get("id") or "") in consume_set for x in o_cares if isinstance(x, dict)):
+                        kept = [x for x in o_cares if isinstance(x, dict) and str(x.get("id") or "") not in consume_set]
+                        c.execute(
+                            "UPDATE user_relationships SET pending_care_json=?, updated_at=? WHERE chat_id=? AND user_id=?",
+                            (json.dumps(kept, ensure_ascii=False), ts, int(o_r["chat_id"]), uid),
+                        )
+            saved = c.execute(
+                "SELECT * FROM user_relationships WHERE chat_id=? AND user_id=?",
+                (cid, uid),
+            ).fetchone()
+            return self._decode_relationship_row(saved, now=ts)
+
+    def set_relationship_pet_name(
+        self,
+        *,
+        chat_id: int,
+        user_id: int,
+        user_name: str,
+        username: str = "",
+        pet_name: str,
+        now: float | None = None,
+    ) -> dict:
+        ts = float(now if now is not None else time.time())
+        cid = int(chat_id)
+        uid = int(user_id)
+        disp = str(user_name or "").strip()[:64] or f"用户{uid}"
+        un = str(username or "").strip().lstrip("@").lower()[:64]
+        pn = str(pet_name or "").strip()[:20]
+        with self.connect() as c:
+            c.execute(
+                """INSERT INTO user_relationships(
+                    chat_id, user_id, user_name, username, pet_name, updated_at
+                ) VALUES(?,?,?,?,?,?)
+                ON CONFLICT(chat_id, user_id) DO UPDATE SET
+                    user_name=excluded.user_name,
+                    username=CASE WHEN excluded.username!='' THEN excluded.username ELSE user_relationships.username END,
+                    pet_name=excluded.pet_name,
+                    updated_at=excluded.updated_at""",
+                (cid, uid, disp, un, pn, ts),
+            )
+            # 同步更新该用户在其他会话里的专属称呼（保证全群/私聊统一认得 TA）
+            c.execute(
+                "UPDATE user_relationships SET pet_name=?, updated_at=? WHERE user_id=?",
+                (pn, ts, uid),
+            )
+            row = c.execute(
+                "SELECT * FROM user_relationships WHERE chat_id=? AND user_id=?",
+                (cid, uid),
+            ).fetchone()
+            return self._decode_relationship_row(row, now=ts) or {}
+
+    def add_relationship_pending_care(
+        self,
+        *,
+        chat_id: int,
+        user_id: int,
+        user_name: str,
+        username: str = "",
+        care_item: dict,
+        now: float | None = None,
+    ) -> bool:
+        if not user_id or not isinstance(care_item, dict) or not care_item.get("summary"):
+            return False
+        ts = float(now if now is not None else time.time())
+        cid = int(chat_id)
+        uid = int(user_id)
+        disp = str(user_name or "").strip()[:64] or f"用户{uid}"
+        un = str(username or "").strip().lstrip("@").lower()[:64]
+        topic = str(care_item.get("topic") or "")
+        with self.connect() as c:
+            row = c.execute(
+                "SELECT * FROM user_relationships WHERE chat_id=? AND user_id=?",
+                (cid, uid),
+            ).fetchone()
+            old = self._decode_relationship_row(row, now=ts) if row else None
+            cares = list((old or {}).get("pending_care") or [])
+            # 同主题 24h 内去重覆盖，避免刷同一件事
+            cares = [
+                item
+                for item in cares
+                if not (
+                    str(item.get("topic") or "") == topic
+                    and abs(ts - float(item.get("created_at") or 0.0)) < 86400.0
+                )
+            ]
+            cares.append(care_item)
+            cares = cares[-4:]
+            c.execute(
+                """INSERT INTO user_relationships(
+                    chat_id, user_id, user_name, username, pending_care_json, updated_at
+                ) VALUES(?,?,?,?,?,?)
+                ON CONFLICT(chat_id, user_id) DO UPDATE SET
+                    user_name=excluded.user_name,
+                    username=CASE WHEN excluded.username!='' THEN excluded.username ELSE user_relationships.username END,
+                    pending_care_json=excluded.pending_care_json,
+                    updated_at=excluded.updated_at""",
+                (cid, uid, disp, un, json.dumps(cares, ensure_ascii=False), ts),
+            )
+            return True
+
+    def list_top_relationships(self, *, chat_id: int | None = None, limit: int = 15) -> list[dict]:
+        lim = max(1, min(100, int(limit or 15)))
+        with self.connect() as c:
+            if chat_id is not None:
+                rows = c.execute(
+                    """SELECT * FROM user_relationships
+                       WHERE chat_id=? AND affinity > 0
+                       ORDER BY affinity DESC, interactions_count DESC LIMIT ?""",
+                    (int(chat_id), lim),
+                ).fetchall()
+                return [self._decode_relationship_row(r) or {} for r in rows]
+            # 全站按 user_id 汇总亲密度 TOP 榜
+            rows = c.execute(
+                """SELECT user_id,
+                          MAX(user_name) AS user_name,
+                          MAX(username) AS username,
+                          MAX(pet_name) AS pet_name,
+                          SUM(affinity) AS affinity,
+                          SUM(interactions_count) AS interactions_count,
+                          MAX(streak_days) AS streak_days,
+                          MAX(last_interaction_at) AS last_interaction_at,
+                          MAX(last_user_mood) AS last_user_mood
+                   FROM user_relationships
+                   GROUP BY user_id
+                   HAVING SUM(affinity) > 0
+                   ORDER BY SUM(affinity) DESC, SUM(interactions_count) DESC
+                   LIMIT ?""",
+                (lim,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def count_relationships(self) -> dict:
+        now = time.time()
+        with self.connect() as c:
+            users = int(c.execute("SELECT COUNT(DISTINCT user_id) FROM user_relationships").fetchone()[0] or 0)
+            pet_names = int(c.execute("SELECT COUNT(DISTINCT user_id) FROM user_relationships WHERE TRIM(pet_name)!=''").fetchone()[0] or 0)
+            rows = c.execute("SELECT pending_care_json FROM user_relationships WHERE pending_care_json!='[]'").fetchall()
+        active_cares = 0
+        for r in rows:
+            try:
+                items = json.loads(str(r["pending_care_json"] or "[]"))
+            except Exception:
+                items = []
+            for item in items:
+                if isinstance(item, dict) and (float(item.get("expires_at") or 0.0) <= 0 or float(item.get("expires_at") or 0.0) >= now):
+                    active_cares += 1
+        return {"users": users, "pet_names": pet_names, "active_cares": active_cares}
+
+    # ── Sticker Pool & Group Activity (Human Soul 2.0) ───────
+    def upsert_sticker(
+        self,
+        *,
+        file_unique_id: str,
+        file_id: str,
+        emoji: str = "",
+        tags: str = "greeting",
+        set_name: str = "",
+        chat_id: int = 0,
+        source: str = "builtin_pack",
+    ) -> None:
+        uid = str(file_unique_id or "").strip()
+        fid = str(file_id or "").strip()
+        if not uid or not fid:
+            return
+        now = time.time()
+        clean_tags = ",".join(dict.fromkeys(x.strip() for x in str(tags or "greeting").split(",") if x.strip())) or "greeting"
+        with self.connect() as c:
+            row = c.execute("SELECT tags FROM sticker_pool WHERE file_unique_id=?", (uid,)).fetchone()
+            if row:
+                merged_tags = ",".join(
+                    dict.fromkeys(
+                        x.strip()
+                        for x in f"{row['tags']},{clean_tags}".split(",")
+                        if x.strip()
+                    )
+                )
+                c.execute(
+                    """UPDATE sticker_pool
+                       SET file_id=?, emoji=CASE WHEN ?!='' THEN ? ELSE emoji END,
+                           tags=?, set_name=CASE WHEN ?!='' THEN ? ELSE set_name END,
+                           use_count=use_count+1, updated_at=?
+                       WHERE file_unique_id=?""",
+                    (fid, emoji[:16], emoji[:16], merged_tags[:200], set_name[:80], set_name[:80], now, uid),
+                )
+            else:
+                c.execute(
+                    """INSERT INTO sticker_pool(
+                        file_unique_id, file_id, emoji, tags, set_name, chat_id, source, use_count, sent_count, created_at, updated_at
+                    ) VALUES(?,?,?,?,?,?,?,1,0,?,?)""",
+                    (uid[:120], fid[:240], emoji[:16], clean_tags[:200], set_name[:80], int(chat_id), source[:32], now, now),
+                )
+
+    def has_stickers_from_set(self, set_name: str) -> bool:
+        sn = str(set_name or "").strip()
+        if not sn:
+            return False
+        with self.connect() as c:
+            row = c.execute("SELECT 1 FROM sticker_pool WHERE set_name=? LIMIT 1", (sn,)).fetchone()
+            return row is not None
+
+    def find_stickers(
+        self,
+        *,
+        chat_id: int = 0,
+        tag: str = "",
+        emoji: str = "",
+        limit: int = 24,
+    ) -> list[dict]:
+        lim = max(1, min(100, int(limit or 24)))
+        clauses: list[str] = []
+        params: list[Any] = []
+        if emoji:
+            clauses.append("emoji=?")
+            params.append(str(emoji)[:16])
+        if tag:
+            clauses.append("(',' || tags || ',') LIKE ?")
+            params.append(f"%,{str(tag).strip()},%")
+        where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+        with self.connect() as c:
+            rows = c.execute(
+                f"""SELECT * FROM sticker_pool {where}
+                    ORDER BY CASE WHEN chat_id=? AND ?!=0 THEN 0 ELSE 1 END,
+                             sent_count ASC, use_count DESC, updated_at DESC
+                    LIMIT ?""",
+                params + [int(chat_id), int(chat_id), lim],
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def bump_sticker_sent(self, file_unique_id: str) -> None:
+        uid = str(file_unique_id or "").strip()
+        if not uid:
+            return
+        with self.connect() as c:
+            c.execute(
+                "UPDATE sticker_pool SET sent_count=sent_count+1, updated_at=? WHERE file_unique_id=?",
+                (time.time(), uid),
+            )
+
+    def get_sticker_stats(self) -> dict:
+        with self.connect() as c:
+            total = int(c.execute("SELECT COUNT(*) FROM sticker_pool").fetchone()[0] or 0)
+            sent_total = int(c.execute("SELECT COALESCE(SUM(sent_count), 0) FROM sticker_pool").fetchone()[0] or 0)
+            packs = [
+                {"name": str(r["set_name"]), "count": int(r["cnt"])}
+                for r in c.execute(
+                    "SELECT set_name, COUNT(*) AS cnt FROM sticker_pool WHERE TRIM(set_name)!='' GROUP BY set_name ORDER BY cnt DESC LIMIT 50"
+                ).fetchall()
+            ]
+            learned = int(c.execute("SELECT COUNT(*) FROM sticker_pool WHERE source='chat_learned'").fetchone()[0] or 0)
+        return {"total": total, "sent_total": sent_total, "learned": learned, "packs": packs}
+
+    def delete_stickers_by_set(self, set_name: str) -> int:
+        sn = str(set_name or "").strip()
+        if not sn:
+            return 0
+        with self.connect() as c:
+            cur = c.execute("DELETE FROM sticker_pool WHERE lower(set_name)=?", (sn.lower(),))
+            return int(cur.rowcount or 0)
+
+    def get_chat_last_activity(self, chat_id: int) -> dict:
+        """查询指定群最后一条人类消息时间及最后一条任意消息（含 bot）归属，供冷场破冰与防连环自言自语使用。"""
+        cid = int(chat_id)
+        with self.connect() as c:
+            h_row = c.execute(
+                "SELECT created_at, user_id, user_name FROM messages WHERE chat_id=? AND is_bot=0 ORDER BY created_at DESC LIMIT 1",
+                (cid,),
+            ).fetchone()
+            a_row = c.execute(
+                "SELECT created_at, is_bot FROM messages WHERE chat_id=? ORDER BY created_at DESC LIMIT 1",
+                (cid,),
+            ).fetchone()
+        return {
+            "last_human_at": float(h_row["created_at"]) if h_row else 0.0,
+            "last_human_user": str(h_row["user_name"] or "") if h_row else "",
+            "last_any_at": float(a_row["created_at"]) if a_row else 0.0,
+            "last_is_bot": bool(a_row["is_bot"]) if a_row else False,
+        }
 
     # ── Maintenance ──────────────────────────────────────────
     def prune_old_data(self, keep_message_days: int = 30) -> None:

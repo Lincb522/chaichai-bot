@@ -1840,6 +1840,32 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
             return
 
         # ── 13. Social Memory & Member Profiles (平时默默学习 & 群友性格说话画像) ──
+        if method == "GET" and path.startswith("/api/social/avatar/"):
+            raw_uid = path[len("/api/social/avatar/") :].strip("/")
+            if not raw_uid.isdigit():
+                self._send_json(400, {"ok": False, "error": "invalid user_id"})
+                return
+            uid = int(raw_uid)
+            force_refresh = str(qs.get("refresh", ["0"])[0] or "0").strip().lower() in {"1", "true", "yes"}
+            av = bot.get_user_avatar(uid, force=force_refresh)
+            if not av:
+                self._send_headers_common(
+                    404,
+                    "application/json; charset=utf-8",
+                    2,
+                    [("Cache-Control", "private, max-age=300")],
+                )
+                self.wfile.write(b"{}")
+                return
+            raw, ctype, _mtime = av
+            etag = f'"{hashlib.md5(raw).hexdigest()[:16]}"'
+            if not force_refresh and (self.headers.get("If-None-Match") or "").strip() == etag:
+                self._send_headers_common(304, ctype, 0, [("ETag", etag), ("Cache-Control", "private, max-age=3600")])
+                return
+            self._send_headers_common(200, ctype, len(raw), [("ETag", etag), ("Cache-Control", "private, max-age=3600")])
+            self.wfile.write(raw)
+            return
+
         if method == "GET" and path == "/api/social/overview":
             raw_cid = str(qs.get("chat_id", [""])[0] or "").strip()
             cid = int(raw_cid) if (raw_cid and raw_cid.lstrip("-").isdigit() and raw_cid != "-") else None
@@ -1849,6 +1875,28 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
             rt = bot.runtime.get_all()
             chats = bot.storage.list_chat_settings()
             profiles = bot.storage.list_member_profiles(chat_id=cid, limit=300)
+            from .emotion_engine import get_bond_tier
+            for p in profiles:
+                p_uid = int(p.get("user_id") or 0)
+                p_un = str(p.get("username") or "")
+                p["is_owner"] = bool(bot.config.is_owner(p_uid, p_un))
+                try:
+                    bm = json.loads(str(p.get("behavior_metrics_json") or "{}"))
+                    p["behavior_metrics"] = bm if isinstance(bm, dict) else {}
+                except Exception:
+                    p["behavior_metrics"] = {}
+                try:
+                    rel_sum = bot.storage.get_user_relationship_summary(p_uid) if p_uid else {}
+                    aff = int(rel_sum.get("total_affinity") or 0)
+                    p["bond"] = {
+                        "affinity": aff,
+                        "pet_name": str(rel_sum.get("pet_name") or ""),
+                        "tier": get_bond_tier(aff),
+                    }
+                except Exception:
+                    p["bond"] = {}
+            # 👑 主人永远置顶，其余按累计真实发言深度降序
+            profiles.sort(key=lambda x: (1 if x.get("is_owner") else 0, int(x.get("msg_count") or 0)), reverse=True)
             memories = bot.storage.list_group_memories(chat_id=cid, limit=1000, sort=sort_mode)
             distillations = bot.storage.list_group_distillations(chat_id=cid)
             coverage = bot.storage.get_chat_history_coverage(chat_id=cid)
@@ -1947,6 +1995,34 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
             )
             return
 
+        if method == "POST" and path == "/api/social/profiles/rebuild":
+            body = self._read_json_body()
+            raw_cid = str(body.get("chat_id") or "").strip()
+            if not raw_cid or not raw_cid.lstrip("-").isdigit() or raw_cid == "-":
+                raise ValueError("请选择一个需要深度重塑画像的群组")
+            cid = int(raw_cid)
+            if cid >= 0:
+                raise ValueError("仅支持群组（负数 Chat ID）")
+            max_u = max(3, min(35, int(body.get("max_users") or 20)))
+            if body.get("async_mode", True):
+                job = bot.social_memory.start_async_profile_rebuild(cid, max_users=max_u)
+                self._send_json(200, {"ok": True, "async": True, "job": job})
+                return
+            res = bot.social_memory.rebuild_chat_profiles(cid, max_users=max_u)
+            if not res.get("ok"):
+                raise ValueError(str(res.get("error") or "深度重塑失败"))
+            self._send_json(200, {"ok": True, "result": res})
+            return
+
+        m_sp_re = re.fullmatch(r"/api/social/profiles/(-?\d+)/(\d+)/reanalyze", path)
+        if m_sp_re and method == "POST":
+            cid, uid = int(m_sp_re.group(1)), int(m_sp_re.group(2))
+            res = bot.social_memory.deep_analyze_member_profile(cid, uid)
+            if not res.get("ok"):
+                raise ValueError(str(res.get("error") or "单人深度重析失败"))
+            self._send_json(200, {"ok": True, "profile": res["profile"], "metrics": res.get("metrics") or {}})
+            return
+
         m_sp = re.fullmatch(r"/api/social/profiles/(-?\d+)/(\d+)", path)
         if m_sp and method == "PUT":
             cid, uid = int(m_sp.group(1)), int(m_sp.group(2))
@@ -1956,6 +2032,7 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
                 user_id=uid,
                 user_name=str(body.get("user_name") or ""),
                 aliases=str(body.get("aliases") or ""),
+                impression_summary=str(body["impression_summary"]) if "impression_summary" in body else None,
                 personality=str(body.get("personality") or ""),
                 speaking_style=str(body.get("speaking_style") or ""),
                 expertise=str(body["expertise"]) if "expertise" in body else None,
@@ -1963,8 +2040,12 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
                 social_bonds=str(body["social_bonds"]) if "social_bonds" in body else None,
                 interests=str(body.get("interests") or ""),
                 relation_notes=str(body.get("relation_notes") or ""),
+                memory_anchors=str(body["memory_anchors"]) if "memory_anchors" in body else None,
+                correction_notes=str(body["correction_notes"]) if "correction_notes" in body else None,
+                denied_aliases=str(body["denied_aliases"]) if "denied_aliases" in body else None,
                 sample_quotes=str(body.get("sample_quotes") or ""),
             )
+            pf["is_owner"] = bool(bot.config.is_owner(uid, str(pf.get("username") or "")))
             self._send_json(200, {"ok": True, "profile": pf})
             return
 
@@ -2209,6 +2290,83 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
                     "grants": bot.storage.list_user_permissions(limit=200),
                 },
             )
+            return
+
+        if method == "GET" and path == "/api/soul/status":
+            from .emotion_engine import get_bond_tier
+            circ = bot.soul.circadian()
+            moods = bot.soul.list_active_moods(limit=12)
+            grp_titles = {int(g.get("chat_id") or 0): str(g.get("title") or "") for g in bot.storage.list_chat_settings()}
+            for m in moods:
+                cid_m = int(m.get("chat_id") or 0)
+                m["chat_title"] = grp_titles.get(cid_m) or ("私聊" if cid_m > 0 else str(cid_m))
+            top_rel = bot.storage.list_top_relationships(chat_id=None, limit=15)
+            for r in top_rel:
+                r["tier"] = get_bond_tier(int(r.get("affinity") or 0))
+            stats = bot.storage.count_relationships()
+            stk_stats = bot.storage.get_sticker_stats() if hasattr(bot.storage, "get_sticker_stats") else {}
+            self._send_json(
+                200,
+                {
+                    "ok": True,
+                    "circadian": circ,
+                    "moods": moods,
+                    "top_bonds": top_rel,
+                    "stats": stats,
+                    "stickers": stk_stats,
+                },
+            )
+            return
+
+        if method == "POST" and path == "/api/soul/stickers/sync":
+            body = self._read_json_body()
+            raw_packs = str(body.get("packs") or bot.runtime.get_all().get("human_sticker_packs") or "").strip()
+            pack_list = bot.stickers.parse_pack_names(raw_packs)
+            results = []
+            for pk in pack_list[:12]:
+                results.append(bot.stickers.sync_sticker_pack(pk, source="admin_sync", max_items=50))
+            self._send_json(200, {"ok": True, "results": results, "stickers": bot.storage.get_sticker_stats()})
+            return
+
+        if method == "POST" and path == "/api/soul/stickers/add":
+            from .sticker_warmup import extract_sticker_pack_name
+            body = self._read_json_body()
+            pk = extract_sticker_pack_name(str(body.get("pack") or ""))
+            if not pk:
+                raise ValueError("请输入有效的 Telegram 贴纸包名或 https://t.me/addstickers/xxx 链接")
+            res = bot.stickers.sync_sticker_pack(pk, source="admin_add", max_items=50)
+            if not res.get("ok"):
+                raise ValueError(str(res.get("error") or "同步贴纸包失败"))
+            cur_packs = bot.stickers.parse_pack_names(str(bot.runtime.get_all().get("human_sticker_packs") or ""))
+            if not any(p.lower() == res["name"].lower() for p in cur_packs):
+                cur_packs.append(res["name"])
+                bot.runtime.update({"human_sticker_packs": ",".join(cur_packs)})
+                bot.reload_runtime()
+            self._send_json(200, {"ok": True, "result": res, "packs_csv": ",".join(cur_packs), "stickers": bot.storage.get_sticker_stats()})
+            return
+
+        if method == "POST" and path == "/api/soul/stickers/delete":
+            from .sticker_warmup import extract_sticker_pack_name
+            body = self._read_json_body()
+            pk = extract_sticker_pack_name(str(body.get("pack") or ""))
+            if not pk:
+                raise ValueError("缺少贴纸包名")
+            removed = bot.storage.delete_stickers_by_set(pk)
+            cur_packs = bot.stickers.parse_pack_names(str(bot.runtime.get_all().get("human_sticker_packs") or ""))
+            kept = [p for p in cur_packs if p.lower() != pk.lower()]
+            bot.runtime.update({"human_sticker_packs": ",".join(kept)})
+            bot.reload_runtime()
+            self._send_json(200, {"ok": True, "removed": removed, "packs_csv": ",".join(kept), "stickers": bot.storage.get_sticker_stats()})
+            return
+
+        if method == "POST" and path == "/api/soul/warmup":
+            body = self._read_json_body()
+            cid = int(body.get("chat_id") or 0)
+            if cid >= 0:
+                raise ValueError("请选择有效的群组 Chat ID（负数）")
+            kind = "idle_icebreaker" if str(body.get("kind") or "") == "idle_icebreaker" else "daily_warmup"
+            res = bot.warmup.trigger_group_warmup(cid, kind=kind, force=True)
+            self._send_json(200, {"ok": True, **res})
             return
 
         m_pm = re.fullmatch(r"/api/permissions/(\d+)", path)

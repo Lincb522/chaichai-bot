@@ -57,7 +57,30 @@ from .human_soul import (
     extract_persona_intent,
     extract_vibe_intent,
     has_pua_push,
+    mentions_bot_anywhere,
     polish_human_reply,
+)
+from .emotion_engine import (
+    ChaiChaiSoulEngine,
+    estimate_typing_delay,
+    extract_bond_or_mood_intent,
+    extract_pet_name_intent,
+    split_human_bubbles,
+    strip_bubble_markers,
+    validate_pet_name,
+)
+from .sticker_warmup import (
+    ProactiveWarmupEngine,
+    StickerSoulManager,
+    extract_natural_sticker_intent,
+    extract_sticker_pack_name,
+)
+from .multilingual import (
+    LanguageDetection,
+    build_multilingual_reply_directive,
+    detect_message_language,
+    generate_owner_translation_advice,
+    render_owner_translation_dm_html,
 )
 from .skill_learner import (
     SKILL_EXEC_SYSTEM_ADDON,
@@ -184,20 +207,26 @@ def _sanitize_non_owner_address(text: str, user_name: str, *, is_owner: bool = F
     return out
 
 
-def _ensure_group_reply_name(text: str, user_name: str, *, is_caption: bool = False) -> str:
-    """群聊中回复非主人时，确保正文清晰带上对方名字（已包含则原样返回，避免重复叠加）。"""
+def _ensure_group_reply_name(text: str, user_name: str, *, is_caption: bool = False, alt_name: str = "") -> str:
+    """群聊中回复非主人时，确保正文清晰带上对方名字或专属称呼（已包含则原样返回，避免重复叠加）。"""
     src = str(text or "")
     name = str(user_name or "").strip()[:32]
-    if not src or not name:
+    alt = str(alt_name or "").strip()[:20]
+    if not src or (not name and not alt):
         return src
-    plain = html.unescape(_HTML_TAG_STRIP_RE.sub("", src))
-    if name.lower() in plain.lower():
+    plain = html.unescape(_HTML_TAG_STRIP_RE.sub("", src)).lower()
+    if name and name.lower() in plain:
         return src
-    safe = html.escape(name)
+    if alt and alt.lower() in plain:
+        return src
+    shown = alt or name
+    safe = html.escape(shown)
     stripped = src.lstrip()
     if "\n" in stripped and (stripped.startswith("<b>") or stripped.startswith("<blockquote>") or is_caption):
         return f"<b>{safe}</b>：\n{src}"
-    return f"<b>{safe}</b>，{src}"
+    # 外语正文用自然英文逗号，避免「Name，Hey there!」的违和全角标点
+    sep = ", " if (not re.search(r"[\u4e00-\u9fff]", plain) and re.search(r"[A-Za-z]", plain)) else "，"
+    return f"<b>{safe}</b>{sep}{src}"
 
 
 class _ReplyContextAPI:
@@ -220,14 +249,18 @@ class _ReplyContextAPI:
         ctx = object.__getattribute__(self, "_ctx_getter")()
         if not ctx:
             return text
-        ctx_chat_id, ctx_user_name, ctx_is_owner = ctx
+        if len(ctx) >= 4:
+            ctx_chat_id, ctx_user_name, ctx_is_owner, ctx_alt_name = ctx[:4]
+        else:
+            ctx_chat_id, ctx_user_name, ctx_is_owner = ctx[:3]
+            ctx_alt_name = ""
         try:
             cid = int(chat_id)
         except (TypeError, ValueError):
             return text
-        if cid >= 0 or cid != int(ctx_chat_id) or ctx_is_owner or not ctx_user_name:
+        if cid >= 0 or cid != int(ctx_chat_id) or ctx_is_owner or (not ctx_user_name and not ctx_alt_name):
             return text
-        return _ensure_group_reply_name(text, ctx_user_name, is_caption=is_caption)
+        return _ensure_group_reply_name(text, ctx_user_name, is_caption=is_caption, alt_name=ctx_alt_name)
 
     def send_message(self, chat_id: int, text: str, *args, **kwargs):
         tagged = self._maybe_tag(chat_id, str(text or ""), is_caption=False)
@@ -283,6 +316,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         )
         self.feedback = RecapEngine(eff, self.storage, self.llm)
         self.social_memory = SocialMemoryLearner(eff, self.storage, self.llm)
+        self.soul = ChaiChaiSoulEngine(self.storage, timezone=eff.timezone)
         self.image_gen = ImageGenerator(
             self.runtime.get_all,
             llm_refiner=self._refine_image_prompt,
@@ -291,6 +325,10 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         self._reply_ctx = threading.local()
         raw_api = api or TelegramAPI(eff.bot_token, api_base=eff.tg_api_base, proxy_url=eff.tg_proxy_url)
         self.api = _ReplyContextAPI(raw_api, lambda: getattr(self._reply_ctx, "info", None))
+        self.stickers = StickerSoulManager(self.storage, self.api)
+        self.warmup = ProactiveWarmupEngine(self)
+        self._ml_dm_dedup: dict[tuple[int, int], float] = {}
+        self._ml_dm_user_cd: dict[int, float] = {}
 
         self.tz = _safe_zoneinfo(eff.timezone)
         self.bot_id: int | None = None
@@ -314,6 +352,10 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         self._distill_cooldowns: dict[int, float] = {}
         self._fb_user_cooldowns: dict[tuple[int, int], float] = {}
         self._skill_exec_cooldowns: dict[tuple[int, int], float] = {}
+        self._avatar_meta_lock = threading.Lock()
+        self._avatar_user_locks: dict[int, threading.Lock] = {}
+        self._avatar_neg_cache: dict[int, float] = {}
+        self._avatar_fetch_sem = threading.Semaphore(4)
         self._init_extensions_state()
         self._init_extensions_v2_state()
         self._init_turtle_soup_state()
@@ -338,6 +380,8 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         self.tz = _safe_zoneinfo(eff.timezone)
         self.storage.tz = self.tz
         self.storage.bot_aliases = eff.bot_aliases
+        if hasattr(self, "soul"):
+            self.soul.set_timezone(eff.timezone)
         if hasattr(self.api, "api_base"):
             self.api.api_base = eff.tg_api_base.rstrip("/")
         if hasattr(self.api, "proxy_url"):
@@ -345,6 +389,107 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         if hasattr(self.api, "bot_token") and eff.bot_token:
             self.api.bot_token = eff.bot_token.strip()
         return eff
+
+    @staticmethod
+    def _detect_image_mime(raw: bytes, fallback: str = "image/jpeg") -> str:
+        if raw.startswith(b"\x89PNG"):
+            return "image/png"
+        if raw.startswith(b"RIFF") and raw[8:12] == b"WEBP":
+            return "image/webp"
+        if raw.startswith(b"\xff\xd8\xff"):
+            return "image/jpeg"
+        return fallback or "image/jpeg"
+
+    def _avatar_cache_dir(self) -> Path:
+        d = self.config.data_dir / "avatars"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def _fetch_and_store_user_avatar(self, user_id: int) -> tuple[bytes, str, float] | None:
+        uid = int(user_id)
+        if not getattr(self.config, "bot_token", ""):
+            return None
+        with self._avatar_fetch_sem:
+            fetched = self.api.fetch_user_avatar_bytes(uid)
+        now = time.time()
+        if not fetched:
+            # 群友无头像或隐藏头像：冷却 6 小时防重复请求 Telegram API
+            with self._avatar_meta_lock:
+                self._avatar_neg_cache[uid] = now + 21600.0
+            return None
+        raw, ctype = fetched
+        mime = self._detect_image_mime(raw, ctype)
+        try:
+            cache_path = self._avatar_cache_dir() / f"{uid}.img"
+            tmp_path = cache_path.with_suffix(".tmp")
+            tmp_path.write_bytes(raw)
+            tmp_path.replace(cache_path)
+            mtime = cache_path.stat().st_mtime
+        except Exception as exc:
+            log.debug("save avatar cache failed (uid=%s): %s", uid, exc)
+            mtime = now
+        with self._avatar_meta_lock:
+            self._avatar_neg_cache.pop(uid, None)
+        return raw, mime, mtime
+
+    def get_user_avatar(
+        self,
+        user_id: int,
+        *,
+        force: bool = False,
+        ttl_sec: float = 7 * 86400.0,
+    ) -> tuple[bytes, str, float] | None:
+        """自动获取并缓存 Telegram 群友真实头像（命中磁盘秒返回，超期静默后台刷新，无头像负缓存防刷）。"""
+        uid = int(user_id or 0)
+        if uid <= 0 or uid == 1087968824:
+            return None
+        cache_path = self._avatar_cache_dir() / f"{uid}.img"
+        now = time.time()
+
+        if not force and cache_path.is_file():
+            try:
+                st = cache_path.stat()
+                raw = cache_path.read_bytes()
+                if raw:
+                    mime = self._detect_image_mime(raw)
+                    # SWR：超过缓存周期时先秒返旧图，同时后台静默刷新一次
+                    if (now - st.st_mtime) > ttl_sec and getattr(self.config, "bot_token", ""):
+                        with self._avatar_meta_lock:
+                            neg_until = float(self._avatar_neg_cache.get(uid, 0.0))
+                            if now >= neg_until:
+                                self._avatar_neg_cache[uid] = now + 600.0
+                                self._pool.submit(self._fetch_and_store_user_avatar, uid)
+                    return raw, mime, st.st_mtime
+            except Exception:
+                pass
+
+        if not force:
+            with self._avatar_meta_lock:
+                if now < float(self._avatar_neg_cache.get(uid, 0.0)):
+                    return None
+
+        with self._avatar_meta_lock:
+            ulock = self._avatar_user_locks.get(uid)
+            if ulock is None:
+                if len(self._avatar_user_locks) > 1000:
+                    self._avatar_user_locks.clear()
+                ulock = threading.Lock()
+                self._avatar_user_locks[uid] = ulock
+
+        with ulock:
+            # Double-check：可能刚被并发请求拉回磁盘
+            if not force and cache_path.is_file():
+                try:
+                    raw = cache_path.read_bytes()
+                    if raw:
+                        return raw, self._detect_image_mime(raw), cache_path.stat().st_mtime
+                except Exception:
+                    pass
+            if not force:
+                with self._avatar_meta_lock:
+                    if time.time() < float(self._avatar_neg_cache.get(uid, 0.0)):
+                        return None
+            return self._fetch_and_store_user_avatar(uid)
 
     def get_mascot_ref_image(self) -> tuple[bytes, str, str, bool] | None:
         """返回 (bytes, mime_type, filename, is_custom)，优先读取后台上传的自定义参考图，否则内置天蓝眨眼柴柴。"""
@@ -542,9 +687,9 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         )
 
     @contextmanager
-    def _bind_reply_context(self, chat_id: int, user_name: str, is_owner: bool):
+    def _bind_reply_context(self, chat_id: int, user_name: str, is_owner: bool, alt_name: str = ""):
         prev = getattr(self._reply_ctx, "info", None)
-        self._reply_ctx.info = (int(chat_id), str(user_name or "").strip()[:32], bool(is_owner))
+        self._reply_ctx.info = (int(chat_id), str(user_name or "").strip()[:32], bool(is_owner), str(alt_name or "").strip()[:20])
         try:
             yield
         finally:
@@ -629,6 +774,8 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         try:
             rt_boot = self.runtime.get_all()
             self.sync_all_command_menus(rt_boot)
+            if rt_boot.get("human_emotion_enabled", True) and rt_boot.get("human_stickers_enabled", True):
+                self.stickers.ensure_default_packs_seeded(str(rt_boot.get("human_sticker_packs") or ""), async_mode=True)
         except Exception as exc:
             log.warning("setMyCommands skipped: %s", exc)
 
@@ -805,6 +952,12 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
                 self._run_due_broadcasts(now_dt, day, rt)
             except Exception:
                 log.exception("scheduled broadcasts tick failed")
+
+            # 5. 活人情感灵魂 2.0：每日随机暖场热场 + 长时间冷场自动破冰找话题
+            try:
+                self.warmup.tick(rt)
+            except Exception:
+                log.exception("proactive warmup tick failed")
 
     def _broadcast_to_active_groups(self, text: str) -> None:
         safe = html.escape(text)
@@ -1769,6 +1922,31 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         ):
             self.social_memory.maybe_schedule_realtime_learn(chat_id, chat_title, rt)
         if not text:
+            # 收到纯贴纸消息：静默扩充情绪贴纸库，并在私聊 / 回复柴柴 / 刚聊完话茬 / 适当斗图时机用相关贴纸回应
+            stk_obj = msg.get("sticker")
+            if isinstance(stk_obj, dict) and stk_obj:
+                stk_meta = self.stickers.observe_sticker_message(
+                    chat_id=chat_id,
+                    sticker_obj=stk_obj,
+                    auto_collect=bool(rt.get("human_sticker_auto_collect", True)),
+                )
+                if (
+                    stk_meta
+                    and rt.get("human_emotion_enabled", True)
+                    and rt.get("human_stickers_enabled", True)
+                    and (chat_type == "private" or (not cs.get("muted") and cs.get("qa_enabled", True)))
+                ):
+                    self._maybe_reply_to_sticker(
+                        chat_id=chat_id,
+                        chat_type=chat_type,
+                        message_id=message_id,
+                        thread_id=thread_id,
+                        user_id=user_id,
+                        reply_to_uid=reply_to_uid,
+                        stk_meta=stk_meta,
+                        rt=rt,
+                    )
+                return
             # 私聊直接发送图片（不带文字）时自动触发看图诊断/识图
             if (
                 chat_type == "private"
@@ -1792,6 +1970,22 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
             return
 
         is_official = self._is_official_chat(chat_id, chat_type, cs=cs)
+
+        # 活人情感灵魂 2.0：静默观察群内每条真实消息，驱动柴柴动态心境、记下生活牵挂并识别消息语言（0 阻塞）
+        observed_sig = None
+        observed_lang: LanguageDetection | None = None
+        if not is_bot and text and not is_command_message(text, bot_aliases=self.config.bot_aliases):
+            observed_lang = detect_message_language(text, bot_aliases=self.config.bot_aliases)
+            if rt.get("human_emotion_enabled", True):
+                observed_sig = self.soul.observe_message(
+                    chat_id=chat_id,
+                    user_id=user_id,
+                    user_name=user_name,
+                    username=username,
+                    text=text,
+                    mentions_bot=mentions_bot_anywhere(text, self.bot_username, self.config.bot_aliases),
+                    now=created_at,
+                )
 
         # 违禁词拦截 & 快捷关键词秒回（群聊生效；外部通用群自动跳过 official_only 的 本群 客服秒回）
         if chat_type != "private":
@@ -1860,9 +2054,10 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
                     "sign", "checkin", "rank", "bones", "top", "guess", "quiz", "soup", "turtle", "hgt", "haiguitang",
                     "story", "horror", "ghost", "guaitan", "quote", "quotes",
                     "study", "learnreport", "learnmem", "distill", "purify", "me", "fixme",
+                    "bond", "affinity", "intimacy", "mood", "sticker", "stickers",
                     "teach", "addskill", "skills", "skill", "unlearn", "delskill",
                 }
-                admin_cmds = {"chatid", "digest", "setdigest", "setfeedback", "feedbacks", "learn", "forget", "kb", "mute", "unmute", "status", "reloadkb", "persona", "mode", "vibe", "watch", "unwatch", "spy", "track", "stalk", "whois", "perm", "perms", "grant", "revoke", "auth"}
+                admin_cmds = {"chatid", "digest", "setdigest", "setfeedback", "feedbacks", "learn", "forget", "kb", "mute", "unmute", "status", "reloadkb", "persona", "mode", "vibe", "warmup", "watch", "unwatch", "spy", "track", "stalk", "whois", "perm", "perms", "grant", "revoke", "auth"}
                 can_del = (base_cmd in public_cmds) or (base_cmd in admin_cmds and (is_owner or is_anon_admin))
                 if can_del and (not self.bot_username or t_bot == self.bot_username.lower()):
                     if self.api.delete_message(chat_id, message_id):
@@ -2133,6 +2328,50 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         log.debug("gate(%s/%s): %s (%s)", chat_id, message_id, decision.action, decision.reason)
 
         if decision.action == "ignore":
+            skip_passive = {"empty_or_bot", "private_restricted", "chat_muted", "chat_qa_disabled", "direct_burst_limit", "other_command"}
+            if observed_sig is not None and observed_sig.allow_passive_reaction and decision.reason not in skip_passive:
+                if rt.get("human_emotion_enabled", True) and rt.get("human_reactions_enabled", True):
+                    p_id = str(self._effective_persona(chat_id).get("id") or "")
+                    em = self.soul.pick_reaction_emoji(observed_sig, persona_id=p_id)
+                    if em:
+                        self._try_send_reaction(chat_id, message_id, user_id, em, rt=rt)
+                # 强情绪/喜讯/爆笑时，若冷却通过亦可偶发主动补一张极度贴题的贴纸（克制不刷屏）
+                if (
+                    rt.get("human_emotion_enabled", True)
+                    and rt.get("human_stickers_enabled", True)
+                    and observed_sig.intensity >= 3
+                    and observed_sig.kind in {"celebrating", "distressed", "affectionate"}
+                ):
+                    self.stickers.send_related_sticker(
+                        chat_id=chat_id,
+                        emotion_or_scene=observed_sig.kind,
+                        prefer_emoji=observed_sig.suggested_reaction,
+                        reply_to_message_id=(message_id or None),
+                        thread_id=thread_id,
+                        cooldown_sec=max(180, int(rt.get("human_sticker_cooldown_sec", 120) or 120)),
+                        packs_csv=str(rt.get("human_sticker_packs") or ""),
+                    )
+            # 外语消息即使柴柴决定安静旁听不插嘴，仍贴心把翻译和回复建议私聊推给主人
+            if (
+                observed_lang is not None
+                and observed_lang.is_foreign
+                and not is_owner
+                and decision.reason not in {"empty_or_bot", "private_restricted", "chat_muted", "other_command"}
+                and rt.get("multilingual_owner_dm_enabled", True)
+            ):
+                self._schedule_owner_translation_dm(
+                    chat_id=chat_id,
+                    chat_type=chat_type,
+                    chat_title=chat_title,
+                    message_id=message_id,
+                    sender_id=user_id,
+                    sender_name=user_name,
+                    sender_username=username,
+                    original_text=text,
+                    lang=observed_lang,
+                    bot_reply_text="",
+                    rt=rt,
+                )
             return
         eff_mid = reply_mid or 0
         if decision.action == "draw":
@@ -2203,6 +2442,62 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
                     username=username,
                 )
                 return
+            # -0.15 活人情感灵魂 2.0：专属称呼设定 / 亲密度羁绊查询 / 柴柴此刻心情状态
+            if rt.get("human_emotion_enabled", True):
+                pet_intent = extract_pet_name_intent(dq_strip)
+                if pet_intent is not None:
+                    self._handle_pet_name_intent(
+                        chat_id=chat_id,
+                        message_id=eff_mid,
+                        thread_id=thread_id,
+                        user_id=user_id,
+                        user_name=user_name,
+                        username=username,
+                        is_owner=is_owner,
+                        intent=pet_intent,
+                    )
+                    return
+                bm_intent = extract_bond_or_mood_intent(dq_strip)
+                if bm_intent in {"bond", "bond_top"}:
+                    self._handle_bond_command(
+                        chat_id=chat_id,
+                        chat_title=chat_title,
+                        message_id=eff_mid,
+                        thread_id=thread_id,
+                        user_id=user_id,
+                        user_name=user_name,
+                        arg="top" if bm_intent == "bond_top" else "",
+                    )
+                    return
+                if bm_intent == "mood":
+                    self._handle_mood_command(
+                        chat_id=chat_id,
+                        message_id=eff_mid,
+                        thread_id=thread_id,
+                    )
+                    return
+                stk_intent = extract_natural_sticker_intent(
+                    dq_strip,
+                    has_reply_sticker=bool(isinstance(reply_to, dict) and reply_to.get("sticker")),
+                )
+                if stk_intent is not None:
+                    if stk_intent["action"] == "import_pack":
+                        stk_arg = f"pack {stk_intent['pack']}"
+                    elif stk_intent["action"] == "import_reply_pack":
+                        stk_arg = "addpack"
+                    else:
+                        stk_arg = stk_intent["tags"]
+                    self._handle_sticker_command(
+                        chat_id=chat_id,
+                        message_id=eff_mid,
+                        thread_id=thread_id,
+                        user_id=user_id,
+                        is_privileged=bool(is_owner or is_anon_admin),
+                        arg=stk_arg,
+                        reply_to=reply_to,
+                        rt=rt,
+                    )
+                    return
             # 0. 自然语言调节群聊搭腔活跃度 / 查看已学技能 / 忘掉技能 / 现场教新指令
             vibe_lv = extract_vibe_intent(dq_strip)
             if vibe_lv is not None and chat_type != "private":
@@ -2549,10 +2844,12 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
                     return
             self._answer_question(
                 chat_id=chat_id,
+                chat_title=chat_title,
                 message_id=eff_mid,
                 thread_id=thread_id,
                 user_id=user_id,
                 user_name=user_name,
+                username=username,
                 is_owner=is_owner,
                 query=decision.query,
                 mode="direct",
@@ -2596,6 +2893,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
                 thread_id=thread_id,
                 user_id=user_id,
                 user_name=user_name,
+                username=username,
                 is_owner=is_owner,
                 query=decision.query,
                 candidate_action=decision.action,
@@ -2963,10 +3261,79 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
             )
             return True
 
+        if cmd in {"bond", "affinity", "intimacy"}:
+            self._handle_bond_command(
+                chat_id=chat_id,
+                chat_title=chat_title,
+                message_id=message_id,
+                thread_id=thread_id,
+                user_id=user_id,
+                user_name=user_name,
+                arg=arg,
+            )
+            return True
+
+        if cmd == "mood":
+            self._handle_mood_command(
+                chat_id=chat_id,
+                message_id=message_id,
+                thread_id=thread_id,
+            )
+            return True
+
+        if cmd in {"sticker", "stickers"}:
+            self._handle_sticker_command(
+                chat_id=chat_id,
+                message_id=message_id,
+                thread_id=thread_id,
+                user_id=user_id,
+                is_privileged=bool(is_owner or is_anon_admin),
+                arg=arg,
+                reply_to=reply_to,
+                rt=eff_rt,
+            )
+            return True
+
+        if cmd == "warmup":
+            if not (is_owner or is_anon_admin or self._has_perm(user_id=user_id, username=username, chat_id=chat_id, perm="vibe")):
+                self.api.send_message(
+                    chat_id,
+                    "只有主人或管理员可以手动触发群暖场哦～",
+                    reply_to_message_id=(message_id or None),
+                    thread_id=thread_id,
+                )
+                return True
+            kind = "idle_icebreaker" if "idle" in arg.lower() or "冷场" in arg else "daily_warmup"
+            self.warmup.trigger_group_warmup(chat_id, kind=kind, rt=eff_rt, force=True)
+            return True
+
 
 
         if cmd in {"me", "fixme"}:
             raw_arg = arg.strip()
+            if cmd == "me" and raw_arg.lower() in {"refresh", "reanalyze", "rebuild", "重析", "重新分析", "刷新"} and chat_id < 0:
+                self.api.send_chat_action(chat_id, "typing", thread_id=thread_id)
+                res = self.social_memory.deep_analyze_member_profile(chat_id, user_id, chat_title=chat_title)
+                if not res.get("ok"):
+                    self.api.send_message(
+                        chat_id,
+                        f"暂时没法重析：{html.escape(str(res.get('error') or '历史发言还不够多'))}",
+                        reply_to_message_id=(message_id or None),
+                        thread_id=thread_id,
+                    )
+                    return True
+                card_html = self.social_memory.format_member_profile_card_html(
+                    res["profile"],
+                    can_edit=True,
+                )
+                self.api.send_message(
+                    chat_id,
+                    card_html,
+                    reply_to_message_id=(message_id or None),
+                    thread_id=thread_id,
+                    disable_preview=True,
+                )
+                return True
             target_nm = ""
             corr_txt = raw_arg
             if cmd == "fixme" and (is_owner or is_anon_admin) and ("|" in raw_arg or "｜" in raw_arg):
@@ -3656,13 +4023,14 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         thread_id: int | None,
         user_id: int,
         user_name: str,
+        username: str = "",
         is_owner: bool = False,
         query: str,
         candidate_action: str = "buddy_chime_candidate",
         reason: str = "",
         reply_to: dict | None = None,
     ) -> None:
-        """真人群友灵敏交流与话茬续聊：先过 LLM 眼力见儿判断，再视需联网查清事实后用短句人话接话。"""
+        """真人群友灵敏交流与话茬续聊：先过 LLM 眼力见儿判断，再视需联网查清事实后用短句人话接话；不打字时亦可静默贴表情。"""
         if not self.llm.ready:
             return
         rt = self.runtime.get_all()
@@ -3686,7 +4054,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
             else (
                 "触发线索：群友在句子中间随口提到了你的名字。"
                 if reason == "casual_mention"
-                else "触发线索：群友发了一条可能有互动槽点、提问或新鲜话题的群消息。"
+                else "触发线索：群友发了一条可能有互动槽点、情绪分享、提问或新鲜话题的群消息。"
             )
         )
         gate_input = f"{scene_note}\n"
@@ -3706,7 +4074,45 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
             )
         except LLMError:
             return
+        hint_emoji = str((verdict or {}).get("react_emoji") or "").strip() if isinstance(verdict, dict) else ""
         if not isinstance(verdict, dict) or not verdict.get("should_chime"):
+            if (
+                hint_emoji
+                and rt.get("human_emotion_enabled", True)
+                and rt.get("human_reactions_enabled", True)
+            ):
+                from .emotion_engine import ALLOWED_TG_REACTIONS
+                if hint_emoji in ALLOWED_TG_REACTIONS:
+                    self._try_send_reaction(chat_id, message_id, user_id, hint_emoji, rt=rt)
+            if rt.get("human_emotion_enabled", True) and rt.get("human_stickers_enabled", True):
+                from .emotion_engine import detect_user_emotion
+                q_sig = detect_user_emotion(query, is_direct=False)
+                if q_sig.intensity >= 3 and q_sig.kind in {"celebrating", "distressed", "affectionate"}:
+                    self.stickers.send_related_sticker(
+                        chat_id=chat_id,
+                        emotion_or_scene=q_sig.kind,
+                        prefer_emoji=hint_emoji or q_sig.suggested_reaction,
+                        reply_to_message_id=(message_id or None),
+                        thread_id=thread_id,
+                        cooldown_sec=max(180, int(rt.get("human_sticker_cooldown_sec", 120) or 120)),
+                        packs_csv=str(rt.get("human_sticker_packs") or ""),
+                    )
+            if not is_owner and rt.get("multilingual_owner_dm_enabled", True):
+                lang_det = detect_message_language(query, bot_aliases=self.config.bot_aliases)
+                if lang_det.is_foreign:
+                    self._schedule_owner_translation_dm(
+                        chat_id=chat_id,
+                        chat_type=("private" if int(chat_id) > 0 else "supergroup"),
+                        chat_title=str(self.storage.get_chat_settings(chat_id).get("title") or ""),
+                        message_id=message_id,
+                        sender_id=user_id,
+                        sender_name=user_name,
+                        sender_username=username,
+                        original_text=query,
+                        lang=lang_det,
+                        bot_reply_text="",
+                        rt=rt,
+                    )
             log.debug("social buddy gate stayed quiet (%s): %s", message_id, (verdict or {}).get("reason"))
             return
 
@@ -3720,6 +4126,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
             thread_id=thread_id,
             user_id=user_id,
             user_name=user_name,
+            username=username,
             is_owner=is_owner,
             query=query,
             mode=mode_name,
@@ -3727,6 +4134,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
             web_query=sq1,
             extra_web_queries=([sq2] if sq2 else ()),
             reply_to=reply_to,
+            hint_reaction=hint_emoji,
         )
 
     def _handle_vibe_command(
@@ -4580,7 +4988,37 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
             f"target={target_uid} {query_text[:50]}",
         )
 
-    def _answer_question(
+    # ── Human Soul 2.0: Reactions, Bond, Mood, Pet Name & Multi-Bubble ──
+    def _try_send_reaction(
+        self,
+        chat_id: int,
+        message_id: int,
+        user_id: int,
+        emoji: str,
+        *,
+        rt: dict,
+        is_big: bool = False,
+        bypass_cooldown: bool = False,
+    ) -> bool:
+        if not message_id or not emoji or not rt.get("human_reactions_enabled", True):
+            return False
+        if not hasattr(self.api, "set_message_reaction"):
+            return False
+        cd = max(5, int(rt.get("human_reaction_cooldown_sec", 45) or 45))
+        if not bypass_cooldown and not self.soul.can_send_reaction(
+            chat_id=chat_id,
+            user_id=user_id,
+            cooldown_sec=cd,
+            user_cooldown_sec=max(cd * 2, 90),
+        ):
+            return False
+        ok = bool(self.api.set_message_reaction(chat_id, message_id, emoji, is_big=is_big))
+        if ok:
+            self.soul.mark_reaction_sent(chat_id=chat_id, user_id=user_id)
+            self.storage.record_bot_event(chat_id, user_id, "reaction", emoji)
+        return ok
+
+    def _handle_pet_name_intent(
         self,
         *,
         chat_id: int,
@@ -4588,6 +5026,402 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         thread_id: int | None,
         user_id: int,
         user_name: str,
+        username: str = "",
+        is_owner: bool = False,
+        intent: dict[str, str],
+    ) -> None:
+        quote_id = message_id or None
+        act = str(intent.get("action") or "")
+        if act == "reset":
+            self.storage.set_relationship_pet_name(
+                chat_id=chat_id,
+                user_id=user_id,
+                user_name=user_name,
+                username=username,
+                pet_name="",
+            )
+            self.api.send_message(
+                chat_id,
+                f"好嘞，以后继续喊你 <b>{html.escape(user_name or '你')}</b> 啦～随时想换新称呼再告诉我！",
+                reply_to_message_id=quote_id,
+                thread_id=thread_id,
+            )
+            return
+        raw_pn = str(intent.get("pet_name") or "").strip()
+        ok, res = validate_pet_name(raw_pn, is_owner=is_owner)
+        if not ok:
+            self.api.send_message(chat_id, html.escape(res), reply_to_message_id=quote_id, thread_id=thread_id)
+            return
+        self.storage.set_relationship_pet_name(
+            chat_id=chat_id,
+            user_id=user_id,
+            user_name=user_name,
+            username=username,
+            pet_name=res,
+        )
+        self.api.send_message(
+            chat_id,
+            f"记牢啦！以后我就喊你 <b>{html.escape(res)}</b> 啦～（全群和私聊都认得，随时喊「柴柴 取消专属称呼」可恢复）",
+            reply_to_message_id=quote_id,
+            thread_id=thread_id,
+        )
+        self.storage.record_bot_event(chat_id, user_id, "pet_name_set", res)
+
+    def _handle_bond_command(
+        self,
+        *,
+        chat_id: int,
+        chat_title: str,
+        message_id: int,
+        thread_id: int | None,
+        user_id: int,
+        user_name: str,
+        arg: str = "",
+    ) -> None:
+        a = str(arg or "").strip().lower()
+        persona = self._effective_persona(chat_id)
+        if a in {"top", "rank", "榜", "排行", "排行榜"}:
+            card = self.soul.render_bond_rank_html(chat_id=chat_id, chat_title=chat_title)
+        else:
+            card = self.soul.render_bond_card_html(
+                chat_id=chat_id,
+                user_id=user_id,
+                user_name=user_name,
+                persona_name=str(persona.get("name") or ""),
+            )
+        self.api.send_message(
+            chat_id,
+            card,
+            reply_to_message_id=(message_id or None),
+            thread_id=thread_id,
+            disable_preview=True,
+        )
+
+    def _handle_mood_command(
+        self,
+        *,
+        chat_id: int,
+        message_id: int,
+        thread_id: int | None,
+    ) -> None:
+        persona = self._effective_persona(chat_id)
+        card = self.soul.render_mood_card_html(
+            chat_id=chat_id,
+            persona_name=str(persona.get("name") or ""),
+        )
+        self.api.send_message(
+            chat_id,
+            card,
+            reply_to_message_id=(message_id or None),
+            thread_id=thread_id,
+            disable_preview=True,
+        )
+
+    def _maybe_reply_to_sticker(
+        self,
+        *,
+        chat_id: int,
+        chat_type: str,
+        message_id: int,
+        thread_id: int | None,
+        user_id: int,
+        reply_to_uid: int | None,
+        stk_meta: dict[str, Any],
+        rt: dict[str, Any],
+    ) -> None:
+        """群友发贴纸时，智能判断是否用一张情绪相关的不同贴纸回敬斗图。"""
+        is_private = chat_type == "private"
+        replying_bot = bool(self.bot_id and reply_to_uid == self.bot_id)
+        in_active_thread = False
+        if not is_private and not replying_bot:
+            with self.gate._lock:
+                last_talk_ts, last_talk_uid = self.gate._last_bot_talk.get(chat_id, (0.0, 0))
+            if last_talk_ts > 0 and (time.time() - last_talk_ts) <= 95.0 and last_talk_uid == user_id:
+                in_active_thread = True
+
+        cd = int(rt.get("human_sticker_cooldown_sec", 120) or 120)
+        eff_cd = 8 if is_private else (25 if (replying_bot or in_active_thread) else cd)
+        # 群内非直接针对柴柴的贴纸需带明确情绪标签且严格遵守单群冷却，避免每张贴纸都抢着斗图
+        tags = list(stk_meta.get("tags") or [])
+        primary_tag = tags[0] if tags else "greeting"
+        if not (is_private or replying_bot or in_active_thread):
+            if primary_tag not in {"celebrating", "laugh", "affectionate", "distressed", "teasing", "frustrated"}:
+                return
+        chosen = self.stickers.send_related_sticker(
+            chat_id=chat_id,
+            emotion_or_scene=primary_tag,
+            prefer_emoji=str(stk_meta.get("emoji") or ""),
+            exclude_unique_id=str(stk_meta.get("file_unique_id") or ""),
+            reply_to_message_id=(message_id or None),
+            thread_id=thread_id,
+            cooldown_sec=eff_cd,
+            packs_csv=str(rt.get("human_sticker_packs") or ""),
+        )
+        if chosen:
+            self.storage.record_bot_event(chat_id, user_id, "sticker_reply", str(chosen.get("emoji") or primary_tag))
+
+    def _handle_sticker_command(
+        self,
+        *,
+        chat_id: int,
+        message_id: int,
+        thread_id: int | None,
+        user_id: int,
+        is_privileged: bool,
+        arg: str,
+        reply_to: dict | None,
+        rt: dict[str, Any],
+    ) -> None:
+        """处理 /ccsticker：查看贴纸库状态、回复贴纸收藏单张或一键导入整套贴纸包、增删自定义贴纸包。"""
+        quote_id = message_id or None
+        a = str(arg or "").strip()
+        al = a.lower()
+
+        # 0. 删除指定贴纸包（/ccsticker del 包名）
+        if al.startswith(("del ", "remove ", "rm ", "删除 ")):
+            if not is_privileged:
+                self.api.send_message(chat_id, "移除贴纸包需要群主或管理员操作哦～", reply_to_message_id=quote_id, thread_id=thread_id)
+                return
+            pk = extract_sticker_pack_name(a.split(None, 1)[1].strip())
+            if not pk:
+                self.api.send_message(chat_id, "请给出要移除的贴纸包名，例如：<code>/ccsticker del UtyaDuck</code>", reply_to_message_id=quote_id, thread_id=thread_id)
+                return
+            removed_n = self.storage.delete_stickers_by_set(pk)
+            cur_packs = self.stickers.parse_pack_names(str(rt.get("human_sticker_packs") or ""))
+            kept_packs = [p for p in cur_packs if p.lower() != pk.lower()]
+            self.runtime.update({"human_sticker_packs": ",".join(kept_packs)})
+            self.reload_runtime()
+            self.api.send_message(
+                chat_id,
+                f"已移除贴纸包 <code>{html.escape(pk)}</code>（清理 {removed_n} 张缓存贴纸）！",
+                reply_to_message_id=quote_id,
+                thread_id=thread_id,
+            )
+            return
+
+        # 1. 导入整套公开贴纸包（/ccsticker add|pack <包名或链接> / 回复贴纸发 /ccsticker addpack）
+        wants_reply_pack = al in {"addpack", "importpack", "pack", "导入整套", "添加整套"} and isinstance(reply_to, dict) and isinstance(reply_to.get("sticker"), dict)
+        if (
+            wants_reply_pack
+            or al.startswith(("pack ", "add ", "addpack ", "import "))
+            or "t.me/addstickers/" in al
+            or "telegram.me/addstickers/" in al
+        ):
+            if not is_privileged:
+                self.api.send_message(chat_id, "导入整套贴纸包需要群主或管理员操作哦～普通群友可直接回复单张贴纸收藏！", reply_to_message_id=quote_id, thread_id=thread_id)
+                return
+            if wants_reply_pack:
+                pk = extract_sticker_pack_name(str((reply_to or {}).get("sticker", {}).get("set_name") or ""))
+            else:
+                raw_pk = a.split(None, 1)[1].strip() if al.startswith(("pack ", "add ", "addpack ", "import ")) else a
+                pk = extract_sticker_pack_name(raw_pk)
+            if not pk:
+                self.api.send_message(chat_id, "没识别到有效的贴纸包名称或链接，示例：<code>/ccsticker add https://t.me/addstickers/包名</code>，或直接回复任意贴纸发 <code>/ccsticker addpack</code>", reply_to_message_id=quote_id, thread_id=thread_id)
+                return
+            res = self.stickers.sync_sticker_pack(pk, source="manual_pack", max_items=50)
+            if not res.get("ok"):
+                self.api.send_message(chat_id, f"导入贴纸包失败：{html.escape(str(res.get('error') or '未知错误'))}", reply_to_message_id=quote_id, thread_id=thread_id)
+                return
+            # 持久追加到运行时贴纸包列表，不再局限于默认三套
+            cur_packs = self.stickers.parse_pack_names(str(rt.get("human_sticker_packs") or ""))
+            if not any(p.lower() == res["name"].lower() for p in cur_packs):
+                cur_packs.append(res["name"])
+                self.runtime.update({"human_sticker_packs": ",".join(cur_packs)})
+                self.reload_runtime()
+            self.api.send_message(
+                chat_id,
+                f"<b>贴纸包已收录并加入列表！</b>\n\n<blockquote>包名：<code>{html.escape(res['name'])}</code>（{html.escape(res['title'])}）\n已入库：<b>{res['count']}</b> 张情绪贴纸，后续聊天、斗图与暖场都会自动挑最贴题的发啦～</blockquote>",
+                reply_to_message_id=quote_id,
+                thread_id=thread_id,
+            )
+            return
+
+        # 2. 回复某张贴纸收藏并打标签
+        if isinstance(reply_to, dict) and isinstance(reply_to.get("sticker"), dict):
+            meta = self.stickers.observe_sticker_message(
+                chat_id=chat_id,
+                sticker_obj=reply_to["sticker"],
+                auto_collect=True,
+                extra_tags=a,
+                source="manual_save",
+            )
+            if meta:
+                tags_txt = "、".join(meta.get("tags") or [])
+                set_hint = f"\n<i>提示：想把整套贴纸包都加进来，直接回复这张贴纸发 <code>/ccsticker addpack</code> 或喊「柴柴 导入这套贴纸包」就行！</i>" if meta.get("set_name") else ""
+                self.api.send_message(
+                    chat_id,
+                    f"这张贴纸我收进表情包仓库啦！标签：<code>{html.escape(tags_txt)}</code>，下次遇到对得上的气氛我就甩出来～{set_hint}",
+                    reply_to_message_id=quote_id,
+                    thread_id=thread_id,
+                )
+                return
+
+        # 3. 展示当前贴纸仓库概览
+        st = self.storage.get_sticker_stats()
+        packs_txt = "、".join(f"<code>{html.escape(p['name'])}</code>({p['count']})" for p in st.get("packs") or []) or "尚未同步"
+        self.api.send_message(
+            chat_id,
+            "<b>🐾 柴柴情绪贴纸仓库</b>\n\n"
+            "<blockquote>"
+            f"库存贴纸：<b>{st.get('total', 0)}</b> 张（群友日常学到 {st.get('learned', 0)} 张）\n"
+            f"累计发出：<b>{st.get('sent_total', 0)}</b> 次\n"
+            f"已添加贴纸包：{packs_txt}"
+            "</blockquote>\n\n"
+            "<i>自由扩展贴纸包：\n"
+            "• <code>/ccsticker add 贴纸包名或链接</code>（随时添加任意 Telegram 贴纸包）\n"
+            "• 回复任意贴纸发 <code>/ccsticker addpack</code> 或喊「柴柴 导入这套贴纸包」一键整包导入\n"
+            "• <code>/ccsticker del 包名</code> 移除不需要的贴纸包；回复贴纸发 <code>/ccsticker 开心</code> 收藏单张</i>",
+            reply_to_message_id=quote_id,
+            thread_id=thread_id,
+        )
+
+    def _schedule_owner_translation_dm(
+        self,
+        *,
+        chat_id: int,
+        chat_type: str,
+        chat_title: str,
+        message_id: int,
+        sender_id: int,
+        sender_name: str,
+        sender_username: str,
+        original_text: str,
+        lang: LanguageDetection,
+        bot_reply_text: str,
+        rt: dict[str, Any],
+        sync_for_test: bool = False,
+    ) -> None:
+        """收到外语消息时，异步私聊主人：提供中文翻译、柴柴已回内容及 2–3 条同语言回复建议与解释。"""
+        if not lang.is_foreign or not rt.get("multilingual_owner_dm_enabled", True):
+            return
+        owner_ids = tuple(int(x) for x in (self.config.owner_tg_ids or ()) if int(x) > 0)
+        if not owner_ids:
+            return
+        now = time.time()
+        dedup_key = (int(chat_id), int(message_id))
+        cd_sec = max(5, int(rt.get("multilingual_owner_dm_cooldown_sec", 25) or 25))
+        with self._pending_lock:
+            if message_id and dedup_key in self._ml_dm_dedup and (now - self._ml_dm_dedup[dedup_key]) < 300.0:
+                return
+            last_u = self._ml_dm_user_cd.get(int(sender_id), 0.0)
+            if not sync_for_test and sender_id and (now - last_u) < cd_sec:
+                return
+            if message_id:
+                self._ml_dm_dedup[dedup_key] = now
+                if len(self._ml_dm_dedup) > 500:
+                    cutoff = now - 600.0
+                    self._ml_dm_dedup = {k: v for k, v in self._ml_dm_dedup.items() if v >= cutoff}
+            if sender_id:
+                self._ml_dm_user_cd[int(sender_id)] = now
+
+        def _worker() -> None:
+            try:
+                recent_ctx = self._format_recent_context(chat_id, None) if self.llm.ready else ""
+                advice = generate_owner_translation_advice(
+                    self.llm,
+                    lang=lang,
+                    original_text=original_text,
+                    bot_reply_text=bot_reply_text,
+                    recent_context=recent_ctx,
+                    sender_name=sender_name,
+                )
+                msg_link = tg_message_link(chat_id, message_id) if (int(chat_id) < 0 and int(message_id) > 0) else ""
+                eff_title = chat_title or (str(self.storage.get_chat_settings(chat_id).get("title") or "") if int(chat_id) < 0 else "")
+                dm_html = render_owner_translation_dm_html(
+                    lang=lang,
+                    chat_title=eff_title,
+                    sender_name=sender_name,
+                    sender_username=sender_username,
+                    original_text=original_text,
+                    bot_reply_text=bot_reply_text,
+                    advice=advice,
+                    msg_link=msg_link,
+                    is_private_source=(chat_type == "private" or int(chat_id) > 0),
+                )
+                prev_ctx = getattr(self._reply_ctx, "info", None)
+                self._reply_ctx.info = None
+                try:
+                    for oid in owner_ids:
+                        try:
+                            self.api.send_message(oid, dm_html, disable_preview=True)
+                        except Exception as exc:
+                            log.debug("owner translation dm failed (%s): %s", oid, exc)
+                finally:
+                    self._reply_ctx.info = prev_ctx
+                self.storage.record_bot_event(chat_id, sender_id, "ml_owner_dm", f"{lang.code}:{original_text[:60]}")
+            except Exception as exc:
+                log.debug("owner translation dm worker failed: %s", exc)
+
+        if sync_for_test:
+            _worker()
+        else:
+            threading.Thread(target=_worker, name="chaichai-ml-dm", daemon=True).start()
+
+    def _send_human_reply(
+        self,
+        *,
+        chat_id: int,
+        answer_text: str,
+        quote_id: int | None,
+        thread_id: int | None,
+        footer_html: str = "",
+        rt: dict,
+        allow_split: bool = False,
+    ) -> tuple[dict | None, str]:
+        """发送回复：满足日常闲聊条件时自然拆成 2–3 条短气泡并带轻量打字节奏，其余保持单条整发。"""
+        bubbles = split_human_bubbles(
+            answer_text,
+            enabled=bool(rt.get("human_multi_bubble_enabled", True)),
+            allow_split=allow_split,
+            max_bubbles=3,
+        )
+        if not bubbles:
+            return None, ""
+        typing_delay_on = bool(rt.get("human_typing_delay_enabled", True))
+        first_sent: dict | None = None
+        for idx, btxt in enumerate(bubbles):
+            b_html = markdown_to_tg_html(btxt)
+            if idx == len(bubbles) - 1 and footer_html:
+                b_html += footer_html
+            if idx == 0:
+                sent = self.api.send_message(
+                    chat_id,
+                    b_html,
+                    reply_to_message_id=quote_id,
+                    thread_id=thread_id,
+                )
+                first_sent = sent if isinstance(sent, dict) else first_sent
+            else:
+                self.api.send_chat_action(chat_id, "typing", thread_id=thread_id)
+                if typing_delay_on:
+                    delay = estimate_typing_delay(btxt)
+                    if self._stop.wait(delay):
+                        break
+                # 后续短气泡像真人紧接敲出的下一句：不再重复加对方名字前缀，也不重复 quote
+                prev_ctx = getattr(self._reply_ctx, "info", None)
+                self._reply_ctx.info = None
+                try:
+                    self.api.send_message(
+                        chat_id,
+                        b_html,
+                        reply_to_message_id=None,
+                        thread_id=thread_id,
+                    )
+                finally:
+                    self._reply_ctx.info = prev_ctx
+        full_clean = "\n".join(bubbles)
+        return first_sent, full_clean
+
+    def _answer_question(
+        self,
+        *,
+        chat_id: int,
+        chat_title: str = "",
+        message_id: int,
+        thread_id: int | None,
+        user_id: int,
+        user_name: str,
+        username: str = "",
         is_owner: bool = False,
         query: str,
         mode: str = "direct",
@@ -4596,14 +5430,24 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         extra_web_queries: tuple[str, ...] | list[str] = (),
         precomputed_kb=None,
         reply_to: dict | None = None,
+        hint_reaction: str = "",
     ) -> None:
-        with self._bind_reply_context(chat_id, user_name, is_owner):
+        pet_name = ""
+        if user_id and hasattr(self.storage, "get_user_relationship_summary"):
+            try:
+                rel_s = self.storage.get_user_relationship_summary(user_id)
+                pet_name = str(rel_s.get("pet_name") or "").strip()
+            except Exception:
+                pet_name = ""
+        with self._bind_reply_context(chat_id, user_name, is_owner, alt_name=pet_name):
             self._answer_question_inner(
                 chat_id=chat_id,
+                chat_title=chat_title,
                 message_id=message_id,
                 thread_id=thread_id,
                 user_id=user_id,
                 user_name=user_name,
+                username=username,
                 is_owner=is_owner,
                 query=query,
                 mode=mode,
@@ -4612,16 +5456,19 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
                 extra_web_queries=extra_web_queries,
                 precomputed_kb=precomputed_kb,
                 reply_to=reply_to,
+                hint_reaction=hint_reaction,
             )
 
     def _answer_question_inner(
         self,
         *,
         chat_id: int,
+        chat_title: str = "",
         message_id: int,
         thread_id: int | None,
         user_id: int,
         user_name: str,
+        username: str = "",
         is_owner: bool = False,
         query: str,
         mode: str = "direct",
@@ -4630,6 +5477,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         extra_web_queries: tuple[str, ...] | list[str] = (),
         precomputed_kb=None,
         reply_to: dict | None = None,
+        hint_reaction: str = "",
     ) -> None:
         self.api.send_chat_action(chat_id, "typing", thread_id=thread_id)
         rt = self.runtime.get_all()
@@ -4744,6 +5592,44 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         kb_text = self.kb.format_context(kb_hits) or "（本地知识库未找到直接匹配条目）"
         web_text = self.web.format_context(web_results, all_pages)
 
+        # 活人情感灵魂 2.0：准备本轮生物钟、动态心境、羁绊亲密度、未完牵挂与情绪策略
+        emotion_on = bool(rt.get("human_emotion_enabled", True))
+        allow_bubble_split = bool(
+            rt.get("human_multi_bubble_enabled", True)
+            and mode != "owner_fallback"
+            and not kb_hits
+            and not all_pages
+            and not pua_boost
+        )
+        soul_ctx: dict[str, Any] | None = None
+        if emotion_on:
+            soul_ctx = self.soul.prepare_reply_soul(
+                chat_id=chat_id,
+                user_id=user_id,
+                user_name=user_name,
+                username=username,
+                query=query,
+                mode=mode,
+                is_owner=is_owner,
+                multi_bubble_enabled=bool(rt.get("human_multi_bubble_enabled", True)),
+                allow_bubble_hint=allow_bubble_split,
+            )
+            sig = soul_ctx["signal"]
+            if (
+                message_id
+                and rt.get("human_reactions_enabled", True)
+                and (hint_reaction or (sig.kind in {"celebrating", "affectionate", "distressed", "exhausted", "teasing_banter"} and sig.intensity >= 2))
+            ):
+                p_id = str(persona.get("id") or "")
+                em = self.soul.pick_reaction_emoji(sig, hint_emoji=hint_reaction, persona_id=p_id)
+                if em:
+                    self._try_send_reaction(chat_id, message_id, user_id, em, rt=rt)
+
+        # 多语言自动识别：检测外语时用对方母语回复，并在回复后私聊主人翻译与回复建议
+        lang_det = detect_message_language(query, bot_aliases=self.config.bot_aliases)
+        use_foreign_reply = bool(lang_det.is_foreign and rt.get("multilingual_reply_enabled", True))
+        ml_directive = build_multilingual_reply_directive(lang_det, persona_name=str(persona.get("name") or "")) if use_foreign_reply else ""
+
         mode_hint = ""
         if mode == "owner_fallback":
             fb_prefix = str(persona.get("owner_fallback_prefix") or "主人这会儿可能在忙，我先帮你查一下，等主人回来再补充～")
@@ -4792,12 +5678,17 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
         )
         if social_hint:
             user_prompt_parts.append(social_hint)
+        if soul_ctx and soul_ctx.get("prompt_block"):
+            user_prompt_parts.append(str(soul_ctx["prompt_block"]))
+        if ml_directive:
+            user_prompt_parts.append(ml_directive)
         if ctx:
             user_prompt_parts.append(f"【最近群聊上下文】\n{ctx}")
-        id_block = self._compose_identity_block(chat_id=chat_id, user_name=user_name, is_owner=is_owner)
+        eff_call_name = (str((soul_ctx or {}).get("pet_name") or "").strip() or user_name)
+        id_block = self._compose_identity_block(chat_id=chat_id, user_name=eff_call_name, is_owner=is_owner)
         user_prompt_parts.append(id_block)
         role_tag = "管理者本人" if is_owner else "普通群友"
-        user_prompt_parts.append(f"【当前发言（来自 {user_name} · {role_tag}）】\n{query}")
+        user_prompt_parts.append(f"【当前发言（来自 {eff_call_name} · {role_tag}）】\n{query}")
 
         use_p_temp = bool(rt.get("use_persona_temp", True))
         temp = float(persona.get("temperature", self.config.llm_temperature)) if use_p_temp else self.config.llm_temperature
@@ -4806,10 +5697,20 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
             max_tok = min(max_tok, 320)
 
         try:
-            p_anchor = f"【输出口吻铁律】立即以「{persona.get('name') or '当前人设'}」的口吻、用词、方言/句式习惯直接开口，绝不退回平淡普通话。"
+            if use_foreign_reply:
+                p_anchor = (
+                    f"【多语言与人设输出铁律】立即全程使用地道自然的 {lang_det.name_zh}（{lang_det.native_name}）开口回复，"
+                    f"同时保留「{persona.get('name') or '当前人设'}」的性格神韵与温度，绝不夹杂中文或退回生硬客服腔。"
+                )
+            else:
+                p_anchor = f"【输出口吻铁律】立即以「{persona.get('name') or '当前人设'}」的口吻、用词、方言/句式习惯直接开口，绝不退回平淡普通话。"
+            sys_full = self._compose_system_prompt(persona, is_official=is_official) + "\n\n" + id_block
+            if ml_directive:
+                sys_full += "\n\n" + ml_directive
+            sys_full += "\n\n" + p_anchor
             answer = self.llm.chat(
                 [
-                    {"role": "system", "content": self._compose_system_prompt(persona, is_official=is_official) + "\n\n" + id_block + "\n\n" + p_anchor},
+                    {"role": "system", "content": sys_full},
                     {"role": "user", "content": "\n\n".join(user_prompt_parts)},
                 ],
                 temperature=temp,
@@ -4823,17 +5724,71 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
             return
 
         answer = polish_human_reply(answer)
-        answer = _sanitize_non_owner_address(answer, user_name, is_owner=is_owner)
-        body_html = markdown_to_tg_html(answer)
+        answer = _sanitize_non_owner_address(answer, eff_call_name, is_owner=is_owner)
+        footer_html = ""
         if rt.get("show_sources_footer", False) and (kb_hits or web_results) and mode not in {"buddy_chime", "followup"}:
-            body_html += self._build_sources_footer(kb_hits, web_results)
+            footer_html = self._build_sources_footer(kb_hits, web_results)
+            allow_bubble_split = False
 
-        sent = self.api.send_message(
-            chat_id,
-            body_html,
-            reply_to_message_id=quote_id,
+        sent, stored_answer = self._send_human_reply(
+            chat_id=chat_id,
+            answer_text=answer,
+            quote_id=quote_id,
             thread_id=thread_id,
+            footer_html=footer_html,
+            rt=rt,
+            allow_split=allow_bubble_split,
         )
+        # 回复带相关贴图：日常/共情回复且情绪明显时，按单群冷却顺手补发一张高度契合的贴纸
+        if (
+            soul_ctx is not None
+            and rt.get("human_emotion_enabled", True)
+            and rt.get("human_stickers_enabled", True)
+            and allow_bubble_split
+        ):
+            sig_s = soul_ctx["signal"]
+            if sig_s.kind in {"celebrating", "affectionate", "distressed", "exhausted", "teasing_banter", "frustrated", "reunion", "lonely_bored"} and sig_s.intensity >= 2:
+                chosen_stk = self.stickers.send_related_sticker(
+                    chat_id=chat_id,
+                    emotion_or_scene=sig_s.kind,
+                    prefer_emoji=sig_s.suggested_reaction,
+                    reply_to_message_id=None,
+                    thread_id=thread_id,
+                    cooldown_sec=int(rt.get("human_sticker_cooldown_sec", 120) or 120),
+                    packs_csv=str(rt.get("human_sticker_packs") or ""),
+                )
+                if chosen_stk:
+                    self.storage.record_bot_event(chat_id, user_id, "sticker_companion", sig_s.kind)
+        # 多语言外语消息：普通群友发外语必推给主人；主人在私聊测试外语时也同步推送预览卡
+        if (
+            lang_det.is_foreign
+            and rt.get("multilingual_owner_dm_enabled", True)
+            and (not is_owner or int(chat_id) > 0)
+        ):
+            self._schedule_owner_translation_dm(
+                chat_id=chat_id,
+                chat_type=("private" if int(chat_id) > 0 else "supergroup"),
+                chat_title=chat_title,
+                message_id=message_id,
+                sender_id=user_id,
+                sender_name=user_name,
+                sender_username=username,
+                original_text=query,
+                lang=lang_det,
+                bot_reply_text=stored_answer or strip_bubble_markers(answer),
+                rt=rt,
+            )
+        if soul_ctx is not None:
+            try:
+                self.soul.commit_reply_soul(
+                    chat_id=chat_id,
+                    user_id=user_id,
+                    user_name=user_name,
+                    username=username,
+                    soul_ctx=soul_ctx,
+                )
+            except Exception as exc:
+                log.debug("commit_reply_soul skipped: %s", exc)
         is_social = mode in {"buddy_chime", "followup"}
         self.gate.note_bot_reply(
             chat_id,
@@ -4854,7 +5809,7 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
                 username=self.bot_username,
                 is_bot=True,
                 is_owner=False,
-                text=answer,
+                text=stored_answer or strip_bubble_markers(answer),
                 reply_to_id=int(quote_id or 0),
                 reply_to_user=user_name,
                 reply_to_text=" ".join(str(query or "").split())[:80],

@@ -460,6 +460,26 @@ EDITABLE_SETTINGS_SPEC: dict[str, tuple[type, Any]] = {
     "social_quote_learning_enabled": (bool, True),
     "social_quote_daily_limit": (int, 3),
 
+    # Human Soul 2.0 (活人情感灵魂：10类情绪共情、昼夜生物钟、羁绊亲密度、未完牵挂、Emoji表态、多气泡、智能贴纸、暖场破冰与多语言助手)
+    "human_emotion_enabled": (bool, True),
+    "human_reactions_enabled": (bool, True),
+    "human_reaction_cooldown_sec": (int, 45),
+    "human_multi_bubble_enabled": (bool, True),
+    "human_typing_delay_enabled": (bool, True),
+    "human_stickers_enabled": (bool, True),
+    "human_sticker_auto_collect": (bool, True),
+    "human_sticker_cooldown_sec": (int, 120),
+    "human_sticker_packs": (str, "ShibaDog,Shiba_Inu,UtyaDuck"),
+    "human_daily_warmup_enabled": (bool, True),
+    "human_idle_icebreak_enabled": (bool, True),
+    "human_idle_icebreak_hours": (int, 6),
+    "human_warmup_start_hour": (int, 10),
+    "human_warmup_end_hour": (int, 22),
+    "human_warmup_daily_limit": (int, 2),
+    "multilingual_reply_enabled": (bool, True),
+    "multilingual_owner_dm_enabled": (bool, True),
+    "multilingual_owner_dm_cooldown_sec": (int, 25),
+
     # Admin sync path (optional read-only path to feedback.sqlite3)
 }
 

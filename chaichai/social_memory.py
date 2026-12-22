@@ -36,7 +36,7 @@ def redact_sensitive(text: str) -> str:
     return _SENSITIVE_RE.sub("[已脱敏]", str(text or "")).strip()
 
 SOCIAL_LEARN_PROMPT = """你是群聊智能伙伴「柴柴」的【第一阶 · 因果链深度蒸馏学习引擎】。
-请仔细阅读下面这段真实群聊记录（每行含 `[uid:数字]` 唯一用户ID、昵称、回复关系与原文），结合【本群已有灵魂总纲】、【已有群记忆】与【已有群友画像】，滤掉 90% 的水词与无效寒暄，**只提炼经过讨论收敛的高纯度长期认知结晶**，并**只输出一个合法 JSON 对象**（禁止 Markdown 代码块或任何额外说明）：
+请仔细阅读下面这段真实群聊记录（每行含 `[uid:数字]` 唯一用户ID、昵称、身份标注、回复关系与原文），结合【本群已有灵魂总纲】、【已有群记忆】与【已有群友画像】，滤掉 90% 的水词与无效寒暄，**只提炼经过讨论收敛的高纯度长期认知结晶**，并**只输出一个合法 JSON 对象**（禁止 Markdown 代码块或任何额外说明）：
 
 {
   "synopsis_delta": {
@@ -59,16 +59,18 @@ SOCIAL_LEARN_PROMPT = """你是群聊智能伙伴「柴柴」的【第一阶 · 
     {
       "user_id": 123456789,
       "user_name": "当前昵称",
+      "impression_summary": "12-28字一句话灵魂印象（像熟人介绍老朋友，凝练传神，不写具体单次事件）",
       "aliases": ["其他群友多次明确用来称呼他本人的固定花名，没有则空数组"],
-      "personality": "跨周期融合【已有群友画像】与新发言后的立体性格（保留老底子核心特质+补充新侧面，18-60字）",
-      "speaking_style": "标志性说话节奏与习惯（如 直给短句吐槽、爱甩实测数据、冷幽默反问，15-55字）",
-      "expertise": "擅长领域或群内角色担当（如 NAS与Docker排障老手、数码捡漏王，没有明显专长则空字符串，<=45字）",
-      "catchphrases": ["此人高频口头禅或标志性句式，最多3个，无则空数组"],
-      "social_bonds": "常和群里哪位熟人互动/互损/搭档（如 常与阿强讨论显卡行情，无则空字符串，<=45字）",
-      "interests": ["常聊领域标签，最多6个"],
-      "relation_notes": "与大家或柴柴相处的互动默契（<=50字）",
-      "sample_quotes": ["能体现其说话风格的1-2句真实短原话（<=36字）"],
-      "evidence": "简短注明依据哪几句发言蒸馏出上述特征（<=60字，便于追问时透明解释）"
+      "personality": "跨周期抽象提炼后的稳定性格底色（20-65字）。严禁写『本批…』『最近追问了…』『吐槽了某句…』这类事件流水账！只写稳定的性格气质、处事态度、幽默感与社交角色！",
+      "speaking_style": "稳定的语言节奏与表达习惯（16-55字，如 极简短句直给、爱冷面反问、先甩结论再补原因）。严禁复述他刚聊过什么具体话题！",
+      "expertise": "长期擅长领域或群内角色担当（没有明显专长则空字符串，<=45字）",
+      "catchphrases": ["必须是此人反复多次使用的真口癖/语气词/短词(<=8字)，严禁把只说过一次的句子或喊柴柴的指令当口头禅！没有就填空数组"],
+      "social_bonds": "常和群里哪位熟人互动/互损/搭档（<=45字）",
+      "interests": ["长期稳定关注领域标签，最多6个"],
+      "relation_notes": "与大家或柴柴相处的互动默契与接梗方式（<=50字）",
+      "memory_anchors": ["仅记录1-2条值得长期记住的个人鲜明偏好或经典名场面（<=38字），没有则空数组"],
+      "sample_quotes": ["能体现其说话神态的1-2句真实短原话（<=36字，不要收指令句）"],
+      "evidence": "简短说明提炼依据（<=55字）"
     }
   ],
   "quotes": [
@@ -83,12 +85,39 @@ SOCIAL_LEARN_PROMPT = """你是群聊智能伙伴「柴柴」的【第一阶 · 
 }
 
 完全蒸馏铁律：
-1. **因果蒸馏而非流水摘抄**：追踪完整讨论链（提问→争论/实测→结论），抛弃半路被推翻的错误猜测和一时水话；若新结论推翻了【已有群记忆】中的旧说法，用同一词条名输出最新实锤结论直接覆盖升级！分类区分：`fact`（客观干货/参数结论）、`playbook`（实操攻略/公认好物推荐方案）、`lore`（群黑话/人物典故）、`consensus`（群内约定/避坑共识）、`event`（近期动态）。
-2. **跨周期融合不失忆，严禁张冠李戴**：`user_id` 必须严格对应输入 `[uid:数字]` 中真实出现的整数，只为有实质发言且能看出特征的群友输出画像（单次最多 8 人）；**必须在【已有群友画像】基础上融合演进，绝不能因为本批他只聊了日常琐事就把他原有的技术专长和性格底子抹掉**；**绝对禁止违背【已澄清不可违背】和【禁用花名】**！
-3. **花名宁缺毋滥**：`aliases` 只能填**其他群友称呼该用户本人**的固定外号，严禁把该用户嘴里喊别人的称呼（如 A 喊「感谢波桑」，波桑绝不是 A！）安到 A 头上；拿不准一律填 `[]`。
-4. **金句高门槛精选**：`quotes` 最多挑 **0–2 条**真正神吐槽/神总结，没有就直接输出 `[]`；必须对应真实 `[#msg_id]` 与 `[uid:user_id]`。
-5. **隐私与友善红线**：严禁写入任何密码、Token、API Key、IP、邮箱、手机号或真实个人隐私；画像客观友善有温度。
-6. **纯 JSON 输出**：能被标准 `json.loads` 直接解析。"""
+1. **性格与风格严禁写成「本批流水账」**：具体聊了什么梗或结论归入 `memories` 或 `memory_anchors`；`personality` 和 `speaking_style` 必须高度抽象概括“这是一个什么样的人、习惯怎么说话”，**绝对禁止出现「本批」「最近」「追问了」「吐槽了」「发了一句」等事件播报句式**！
+2. **认清 👑 主人身份**：若某人标注了 `[👑主人/开发者]`，他是柴柴唯一的主人与创造者（非普通路人）；分析时用最亲近贴心伙伴的视角理解他的性格与习惯，**绝不要把主人测试/管理柴柴的命令（如换人设、给权限、学指令、损他）写进性格或口头禅**！
+3. **口头禅宁缺毋滥**：只收录反复出现的高频真实口癖（2-8字），绝不把某次随口吐槽的一整句话、或技术名词/机器人指令塞进 `catchphrases`。
+4. **跨周期融合不失忆，严禁张冠李戴**：`user_id` 必须严格对应输入 `[uid:数字]` 中真实出现的整数（单次最多 8 人），并在【已有群友画像】基础上精炼升维；`aliases` 仅填别人多次喊他本人的固定花名，绝对禁止违背【已澄清不可违背】和【禁用花名】！
+5. **金句高门槛精选 & 隐私红线**：`quotes` 最多 0–2 条真神发言；严禁写入密码、Token、IP、邮箱、手机号；必须输出纯 JSON。"""
+
+
+DEEP_PROFILE_PROMPT = """你是群聊伙伴「柴柴」的【人物深度侧写与长期印象重塑引擎】。
+现在请你**抛弃一切浅薄的流水账总结**，专心研读下面这一位成员跨越早/中/近全历史时期的真实聊天抽样、客观量化发言指纹（均长/活跃时段/真实回复搭档/高频复现词频）以及他人提及片段，像一个认识 TA 很久的极高情商老朋友一样，为 TA 建立一份**深刻、立体、传神、毫无流水账味**的深度印象档案！
+
+只输出一个合法 JSON 对象（禁止 Markdown 代码块或任何额外文字）：
+{
+  "impression_summary": "12-30字的一句话灵魂印象（精准抓住 TA 在群里的神韵与辨识度，像熟人向朋友介绍 TA 一样自然鲜活）",
+  "aliases": ["经聊天与群友称呼核实、确实用来叫 TA 本人的固定花名（最多4个，没实锤就空数组；绝不收录禁用花名）"],
+  "personality": "30-85字高度抽象的稳定性格底色：剖析 TA 的核心气质、处事心态、情绪表达方式、幽默感类型（如嘴毒心热/务实干脆/憨直热心/冷面吐槽/爱起哄凑热闹）、在群里扮演的社交角色。严禁罗列某天说过什么具体句子或出现「本批/最近/追问了/吐槽了」等流水账！",
+  "speaking_style": "25-75字精准刻画语言习惯与节奏：结合客观均长与习惯，写清句式长短、节奏快慢、语气特征、标点/表情偏好、接话与回怼习惯。严禁提具体讨论过什么软件或八卦！",
+  "expertise": "10-48字长期稳定的擅长领域或群内角色担当（无明显技术/领域担当可写社交担当或留空）",
+  "catchphrases": ["从【客观高频复现候选】和真实习惯中精选 0-4 个此人真正反复挂在嘴边的口头禅/语气词（每项<=8字）；绝不把一次性完整句子、普通问候或使唤柴柴的指令塞进来！没有就填 []"],
+  "social_bonds": "20-65字基于【真实高频回复搭档】凝练的熟人关系网（常和谁互损/捧哏/讨论什么，客观准确）",
+  "interests": ["3-6个高抽象的长期关注领域标签（如 数码折腾 / 影音发烧 / 性价比捡漏 / 游戏吃瓜），绝不填一次性名词"],
+  "relation_notes": "20-65字与柴柴及全群最对味的相处默契（怎么跟 TA 接梗最舒服、喜欢什么互动氛围、有什么雷区）",
+  "memory_anchors": [
+    "2-4条值得长期珍藏的个人高光记忆锚点或长期偏好（每条12-40字，例如长期习惯、经典个人梗或标志性名场面；把具体事件放这里，绝不污染上面的性格描述！）"
+  ],
+  "sample_quotes": ["2-3句最能体现 TA 说话神态和灵魂的代表性真实短原话（每句<=38字，绝不选使唤机器人的指令句）"],
+  "evidence": "20-55字简要说明这套深度印象的核心依据维度"
+}
+
+绝对铁律：
+1. **彻底区分「人格特质」与「具体事件」**：`personality` 和 `speaking_style` 必须 100% 是抽象稳定的人格/语言特征；有意思的具体梗或长期偏好只放进 `memory_anchors`。出现「本批」「最近追问」「又吐槽」即视为不合格！
+2. **主人身份特别视角**：若标注了 `【👑 唯一主人 / 开发者本人】`，请用「柴柴眼里最亲近熟稔的主人」的真实温暖视角来深度刻画他本人的脾气、审美、开发/折腾风格与冷幽默，**彻底忽略他测试或管理柴柴的指令语句**，绝不把他写成冷冰冰的路人群友！
+3. **口头禅只认高频真实复现**：优先从【客观高频复现候选（出现>=3次）】里挑真正有个人辨识度的口癖，绝不硬凑！
+4. **绝对服从纠偏锁**：严禁包含任何【已否认禁用花名】，必须完全尊重【已锁定澄清】！"""
 
 
 FULL_DISTILLATION_PROMPT = """你是群聊智能伙伴「柴柴」的【第二阶 · 跨全历史周期记忆提纯与灵魂总纲引擎】。
@@ -118,19 +147,20 @@ FULL_DISTILLATION_PROMPT = """你是群聊智能伙伴「柴柴」的【第二�
   "refined_profiles": [
     {
       "user_id": 123456789,
-      "personality": "跨全周期提纯后的立体性格（保留老底色+融合新特征，18-70字，严守已锁定澄清）",
-      "speaking_style": "提纯后的说话风格（15-60字）",
+      "impression_summary": "12-28字一句话灵魂印象",
+      "personality": "跨全周期提纯后的抽象稳定性格底色（25-75字，彻底清除所有『本批…』『最近追问…』事件流水账，严守已锁定澄清）",
+      "speaking_style": "提纯后的抽象说话节奏与习惯（18-65字，零具体事件复述）",
       "expertise": "长期核心擅长领域或群内担当（<=50字）",
-      "catchphrases": ["代表口头禅，最多4个"],
+      "catchphrases": ["仅保留高频真实口癖，最多4个，绝不收一次性句子或指令"],
       "social_bonds": "群内熟人互动关系（<=55字）"
     }
   ]
 }
 
 长期记忆保护与蒸馏铁律：
-1. **合并同源碎片，永不因“时间早”而删干货**：若多条记忆讲的是同一话题/同一人物/同一套方案，融合成 1 条 `consolidated_memories`（`keep_id` 填保留的主 ID，`merged_ids` 列出所有被吸收的 ID）。**十天前、一个月前的早期干货（`fact`）、实操攻略（`playbook`）、老梗黑话（`lore`）和群共识（`consensus`）只要没有被新事实彻底推翻，就具有永久保留价值，严禁因为距今天数长而删除！**
-2. **仅淘汰纯一次性过期水词**：`obsolete_ids` **只能**列入毫无长期参考价值的孤立一次性临时动态（如几天前早已结束的「今晚打一把游戏」「下午快递到了」「临时测试一下」）或纯水话；无需改动的优质早期与近期独立记忆均无须重复输出（系统默认永久保留）。
-3. **严守纠偏铁律**：`refined_profiles` 只输出需要精炼升维的群友（最多 10 人），`user_id` 必须真实存在于输入中，且**绝对禁止恢复任何【禁用花名】或违背【已锁定澄清】**！"""
+1. **合并同源碎片，永不因“时间早”而删干货**：若多条记忆讲的是同一话题/同一人物/同一套方案，融合成 1 条 `consolidated_memories`（`keep_id` 填保留的主 ID，`merged_ids` 列出所有被吸收的 ID）。**早期干货（`fact`）、实操攻略（`playbook`）、老梗黑话（`lore`）和群共识（`consensus`）只要没有被新事实彻底推翻，就具有永久保留价值，严禁因为距今天数长而删除！**
+2. **仅淘汰纯一次性过期水词**：`obsolete_ids` **只能**列入毫无长期参考价值的孤立一次性临时动态或纯水话。
+3. **画像去流水账 & 严守纠偏铁律**：`refined_profiles` 若发现旧画像里混入了「本批……」「又追问……」等流水账，必须借机彻底洗净重写成凝练抽象的人格印象；认清标注 `[👑主人]` 的身份；绝对禁止恢复任何【禁用花名】或违背【已锁定澄清】！"""
 
 _QUOTE_NOISE_RE = re.compile(
     r"^(?:https?://|/|@|哈哈+|笑死|牛逼|牛哇|草+|卧槽|我去|真的吗|好的|谢谢|收到|来了|早安|晚安|冒泡|签到|抽奖|\d+)$",
@@ -202,7 +232,10 @@ def _repair_truncated_json(s: str) -> dict | None:
         try:
             obj = json.loads(candidate)
             if isinstance(obj, dict) and any(
-                k in obj for k in ("memories", "profiles", "quotes", "synopsis", "consolidated_memories")
+                k in obj for k in (
+                    "memories", "profiles", "quotes", "synopsis", "consolidated_memories",
+                    "impression_summary", "personality", "speaking_style",
+                )
             ):
                 return obj
         except json.JSONDecodeError:
@@ -236,7 +269,10 @@ def _extract_json_dict(raw: str) -> dict | None:
             idx += 1
             continue
         if isinstance(cand, dict) and any(
-            k in cand for k in ("memories", "profiles", "quotes", "synopsis", "consolidated_memories")
+            k in cand for k in (
+                "memories", "profiles", "quotes", "synopsis", "consolidated_memories",
+                "impression_summary", "personality", "speaking_style",
+            )
         ):
             best = cand
         idx = max(idx + 1, end)
@@ -302,13 +338,88 @@ def _clause_bigrams(s: str) -> set[str]:
     return toks
 
 
-def _fuse_trait_text(old_val: str, new_val: str, *, max_len: int = 280) -> str:
-    """长期锚点优先的跨周期特质融合：
-    彻底消灭旧版 `len(new_s) >= 32` 即整段丢弃老画像/老总纲的近因失忆问题！
-    保留老描述中未被新文本覆盖的核心历史锚点子句，与新批次提炼出的新特征增量融合。
+_BATCH_JOURNAL_CLAUSE_RE = re.compile(
+    r"^(?:本批|这批|本轮|本次|这次(?:亲测|主动|又|也|带头|连续|刚|在|还)?|刚刚|近期|最近(?:又|在|连|刚|还)?|今天|昨晚|"
+    r"又(?:追问|吐槽|复读|连问|补刀|晒|发|喊)|为.{1,14}连发|被喊.{1,10}求援|遇到别人|答应帮忙|对.{1,10}追问|给.{1,10}捧场)",
+    re.I,
+)
+_BOT_CMD_CATCHPHRASE_RE = re.compile(
+    r"(?:柴柴|chaichai|/cc|换人设|学个指令|学个本事|给.{0,6}权限|损他|深度蒸馏|学习情况|怎么批量|failtoban|不都叫)",
+    re.I,
+)
+_ASCII_CATCHPHRASE_ALLOW = frozenset({
+    "qs", "nb", "yyds", "xswl", "tql", "bd", "wtf", "omg", "bruh", "gg", "emo", "rip",
+})
+_GENERIC_BAD_CATCHPHRASE = frozenset({
+    "早", "晚", "早安", "晚安", "好的", "可以", "是的", "不是", "没有", "ok", "666", "谢谢", "谢谢你", "你好",
+    "我看看", "问ai", "粉丝", "不急", "不卡", "上啊", "这是何物", "如何下载及应用", "什么时候发", "修复", "更新",
+})
+
+
+def strip_batch_journal_noise(text: str) -> str:
+    """清除历史遗留或模型偷懒写出的「本批追问……；又吐槽……；」流水账子句，只保留凝练抽象的特质描述。"""
+    src = " ".join(str(text or "").split()).strip()
+    if not src:
+        return ""
+    segs = [s.strip() for s in re.split(r"[；;]+", src) if s.strip()]
+    kept: list[str] = []
+    for seg in segs:
+        if _BATCH_JOURNAL_CLAUSE_RE.match(seg):
+            continue
+        # 过滤整句几乎都是引用原话播报的伪性格描述（含多个「…」且带动作动词）
+        if seg.count("「") >= 2 and any(v in seg for v in ("追问", "连发", "复读", "吐槽", "发令", "宣告", "播报", "晒", "问")):
+            continue
+        kept.append(seg)
+    return "；".join(kept).strip("；; ")
+
+
+def clean_catchphrases(
+    val: Any,
+    *,
+    max_items: int = 4,
+    bot_aliases: tuple[str, ...] = (),
+    sep: str = "、",
+) -> str:
+    """严审口头禅：踢掉包含机器人名字/指令、一次性长句(>9字)与无意义通用水词的假口头禅。"""
+    if isinstance(val, list):
+        raw_items = val
+    elif isinstance(val, str) and val.strip():
+        raw_items = re.split(r"[,，、/\n]+", val)
+    else:
+        raw_items = []
+    alias_lows = {str(a).strip().lower() for a in bot_aliases if str(a).strip()}
+    out: list[str] = []
+    seen: set[str] = set()
+    for x in raw_items:
+        tok = redact_sensitive(" ".join(str(x or "").split())).strip("「」『』\"'“” ")
+        low = tok.lower()
+        if not tok or len(tok) > 9 or low in _GENERIC_BAD_CATCHPHRASE:
+            continue
+        if tok.startswith(("@", "#")) or re.fullmatch(r"[\d.\-+:_/%]+", tok):
+            continue
+        if tok.isascii() and low not in _ASCII_CATCHPHRASE_ALLOW:
+            continue
+        if _BOT_CMD_CATCHPHRASE_RE.search(tok):
+            continue
+        if any(al in low for al in alias_lows if len(al) >= 2):
+            continue
+        if ("？" in tok or "?" in tok) and len(tok) >= 6:
+            continue
+        if low in seen:
+            continue
+        seen.add(low)
+        out.append(tok)
+        if len(out) >= max_items:
+            break
+    return sep.join(out)
+
+
+def _fuse_trait_text(old_val: str, new_val: str, *, max_len: int = 160, clean_journal: bool = False) -> str:
+    """跨周期凝练融合：
+    先洗净历史「本批流水账」，再保留有价值的长期底色锚点与新特征精炼融合，严格控制简洁度绝不滚雪球。
     """
-    old_s = " ".join(str(old_val or "").split()).strip()
-    new_s = " ".join(str(new_val or "").split()).strip()
+    old_s = strip_batch_journal_noise(old_val) if clean_journal else " ".join(str(old_val or "").split()).strip()
+    new_s = strip_batch_journal_noise(new_val) if clean_journal else " ".join(str(new_val or "").split()).strip()
     if not new_s:
         return old_s[:max_len]
     if not old_s or len(old_s) < 6:
@@ -319,27 +430,28 @@ def _fuse_trait_text(old_val: str, new_val: str, *, max_len: int = 280) -> str:
         return new_s[:max_len]
 
     new_grams = _clause_bigrams(new_s)
-    old_segs = [x.strip() for x in re.split(r"[；;。]+|[，,](?=.{6,})", old_s) if len(x.strip()) >= 4]
+    old_segs = [x.strip() for x in re.split(r"[；;。]+", old_s) if len(x.strip()) >= 6]
     missing_anchors: list[str] = []
-    for seg in old_segs[:4]:
+    for seg in old_segs[:2]:
         sg = _clause_bigrams(seg)
         if not sg:
             continue
         overlap = len(sg & new_grams) / max(1, len(sg))
-        if overlap < 0.42:
+        if overlap < 0.35:
             missing_anchors.append(seg)
 
     if not missing_anchors:
         return new_s[:max_len]
 
-    anchor_prefix = "；".join(missing_anchors[:2])
-    combined = f"{anchor_prefix}；{new_s}"
+    # 仅保住最凝练的 1 条老锚点，避免每次学习都不断越拼越长
+    anchor = missing_anchors[0]
+    combined = f"{anchor}；{new_s}"
     if len(combined) <= max_len:
         return combined
-    # 超出长度预算时：至少保住最重要的第 1 条历史老底子锚点 + 新融合描述
-    primary_anchor = missing_anchors[0][: max(24, max_len // 3)]
-    rem_budget = max(20, max_len - len(primary_anchor) - 1)
-    return f"{primary_anchor}；{new_s[:rem_budget]}"[:max_len]
+    if len(new_s) >= 24:
+        return new_s[:max_len]
+    rem_budget = max(20, max_len - len(new_s) - 1)
+    return f"{anchor[:rem_budget]}；{new_s}"[:max_len]
 
 
 def _scrub_denied_from_text(text: str, denied_set: set[str]) -> str:
@@ -448,6 +560,337 @@ class SocialMemoryLearner:
     def stop(self) -> None:
         self._stopped = True
 
+    def is_owner_member(self, user_id: int, username: str = "") -> bool:
+        """统一精准判断该群友是否是柴柴的唯一主人 / 开发者本人。"""
+        return bool(self.config.is_owner(int(user_id or 0), str(username or "")))
+
+    def deep_analyze_member_profile(
+        self,
+        chat_id: int,
+        user_id: int,
+        *,
+        chat_title: str = "",
+        max_sample_msgs: int = 110,
+    ) -> dict:
+        """单人全历史深度印象重塑：
+        基于该成员跨越早/中/近全历史分层发言 + Python 客观行为指纹 + 专属深度侧写 Prompt，
+        彻底替代碎片拼贴流水账，输出凝练深刻、零假口头禅、精准识别主人身份的立体印象档案。
+        """
+        cid = int(chat_id)
+        uid = int(user_id)
+        if cid >= 0 or uid <= 0:
+            return {"ok": False, "error": "仅支持群聊中的真实成员深度分析"}
+
+        old_pf = self.storage.get_member_profile(cid, uid) or {}
+        sampled_msgs, metrics = self.storage.fetch_member_stratified_messages(
+            chat_id=cid,
+            user_id=uid,
+            max_msgs=max_sample_msgs,
+            bot_aliases=self.config.bot_aliases,
+        )
+        uname = str(metrics.get("user_name") or old_pf.get("user_name") or f"用户{uid}").strip()[:64]
+        handle = str(metrics.get("username") or old_pf.get("username") or "").strip()[:64]
+        is_owner = self.is_owner_member(uid, handle)
+        if not sampled_msgs:
+            return {"ok": False, "error": f"暂无「{uname}」的足够历史有效发言记录"}
+
+        denied_set = {
+            tok.strip().lower()
+            for tok in re.split(r"[,，、/\n]+", str(old_pf.get("denied_aliases") or ""))
+            if tok.strip()
+        }
+        metrics_store = {
+            "total_msgs": int(metrics.get("total_msgs") or 0),
+            "raw_total_msgs": int(metrics.get("raw_total_msgs") or 0),
+            "active_days": int(metrics.get("active_days") or 0),
+            "avg_chars": float(metrics.get("avg_chars") or 0.0),
+            "length_style": str(metrics.get("length_style") or ""),
+            "peak_period": str(metrics.get("peak_period") or ""),
+            "reply_ratio": float(metrics.get("reply_ratio") or 0.0),
+            "question_ratio": float(metrics.get("question_ratio") or 0.0),
+            "top_partners": list(metrics.get("top_partners") or [])[:4],
+            "top_emojis": list(metrics.get("top_emojis") or [])[:4],
+            "is_owner": is_owner,
+            "analyzed_at": time.time(),
+            "analyzer_version": 2,
+        }
+
+        if not self.llm.ready:
+            # 离线兜底：基于客观量化行为指纹清洗旧画像并生成简洁可用印象
+            partners_txt = "、".join(f"{x['name']}({x['count']}次)" for x in metrics_store["top_partners"])
+            catches_txt = clean_catchphrases(
+                [x["phrase"] for x in (metrics.get("real_catchphrases") or [])],
+                max_items=4,
+                bot_aliases=self.config.bot_aliases,
+            )
+            cleaned_pers = strip_batch_journal_noise(str(old_pf.get("personality") or ""))
+            cleaned_style = strip_batch_journal_noise(str(old_pf.get("speaking_style") or "")) or (
+                f"{metrics_store['length_style']}（均长 {metrics_store['avg_chars']} 字），主要在{metrics_store['peak_period']}出没"
+            )
+            imp = (
+                f"柴柴的唯一主人，{metrics_store['length_style']}，活跃于{metrics_store['peak_period']}"
+                if is_owner
+                else f"本群{metrics_store['length_style']}熟人，常在{metrics_store['peak_period']}活跃"
+            )
+            saved = self.storage.upsert_member_profile(
+                chat_id=cid,
+                user_id=uid,
+                user_name=uname,
+                username=handle,
+                aliases=str(old_pf.get("aliases") or ""),
+                impression_summary=imp,
+                personality=cleaned_pers or ("说话直接利落的主人" if is_owner else "性格真实接地气的群内熟人"),
+                speaking_style=cleaned_style,
+                catchphrases=catches_txt,
+                social_bonds=(f"常与 {partners_txt} 互动" if partners_txt else str(old_pf.get("social_bonds") or "")),
+                behavior_metrics_json=json.dumps(metrics_store, ensure_ascii=False),
+                msg_count=max(int(old_pf.get("msg_count") or 0), int(metrics.get("raw_total_msgs") or 0)),
+                last_msg_id=int(metrics.get("last_msg_id") or 0),
+                confidence=0.82,
+            )
+            saved["is_owner"] = is_owner
+            return {"ok": True, "profile": saved, "metrics": metrics_store}
+
+        # 构造高信息密度单人全历史语料包
+        partners_str = "、".join(f"{x['name']}(回复{x['count']}次)" for x in metrics_store["top_partners"]) or "暂无明显固定搭档"
+        catch_cands = "、".join(f"「{x['phrase']}」({x['count']}次)" for x in (metrics.get("real_catchphrases") or [])) or "无明显高频口癖（宁缺毋滥）"
+        emojis_str = " ".join(metrics_store["top_emojis"]) or "较少用表情"
+        others_str = "\n".join(
+            f"- {x['who']} 提到/回复 TA：{redact_sensitive(x['text'])}"
+            for x in (metrics.get("others_mentions") or [])[:10]
+        ) or "（暂无）"
+
+        sample_lines: list[str] = []
+        budget = 5200
+        used = 0
+        for m in sampled_msgs[:90]:
+            dt_s = datetime.fromtimestamp(float(m.get("created_at") or 0), self.storage.tz).strftime("%m-%d %H:%M")
+            txt = redact_sensitive(" ".join(str(m.get("text") or "").split()))[:160]
+            ru = str(m.get("reply_to_user") or "").strip()[:18]
+            rt_s = redact_sensitive(" ".join(str(m.get("reply_to_text") or "").split()))[:36]
+            rp = f" (↪回复 {ru}{'「' + rt_s + '」' if rt_s else ''})" if (ru or rt_s) else ""
+            ln = f"{dt_s}{rp}: {txt}"
+            if used + len(ln) + 1 > budget:
+                break
+            sample_lines.append(ln)
+            used += len(ln) + 1
+
+        dist = self.storage.get_group_distillation(cid) or {}
+        eff_title = chat_title or str(dist.get("chat_title") or self.storage.get_chat_settings(cid).get("title") or cid)
+        role_banner = (
+            "【👑 身份：柴柴的唯一主人 / 开发者本人（最亲近的核心人物，绝不当路人分析，且彻底忽略主人对柴柴发的测试/管理命令）】"
+            if is_owner
+            else "【身份：本群真实群友】"
+        )
+        old_ctx_bits = []
+        if old_pf.get("aliases"):
+            old_ctx_bits.append(f"旧花名：{old_pf['aliases']}")
+        if old_pf.get("denied_aliases"):
+            old_ctx_bits.append(f"【绝对禁用花名】：{old_pf['denied_aliases']}")
+        if old_pf.get("correction_notes"):
+            old_ctx_bits.append(f"【已锁定澄清（必须100%服从）】：{old_pf['correction_notes']}")
+
+        payload = (
+            f"所属群：{eff_title}\n"
+            f"目标成员：{uname}（@{handle or '无'} | uid:{uid}）\n"
+            f"{role_banner}\n"
+            + (f"本群基调参考：{str(dist.get('vibe_summary') or '')[:140]}\n" if dist.get("vibe_summary") else "")
+            + ("\n".join(old_ctx_bits) + "\n" if old_ctx_bits else "")
+            + "\n【Python 客观全历史行为指纹（真实统计，零幻觉）】\n"
+            f"- 累计有效发言：{metrics_store['total_msgs']} 条（总计 {metrics_store['raw_total_msgs']} 条，跨 {metrics_store['active_days']} 个活跃日）\n"
+            f"- 表达长度特征：{metrics_store['length_style']}（平均每条 {metrics_store['avg_chars']} 字）\n"
+            f"- 高频出没时段：{metrics_store['peak_period']}\n"
+            f"- 互动习惯：主动回复他人占比 {int(metrics_store['reply_ratio'] * 100)}%，提问占比 {int(metrics_store['question_ratio'] * 100)}%，常用表情：{emojis_str}\n"
+            f"- 真实高频回复搭档：{partners_str}\n"
+            f"- 客观高频复现短语候选（全历史真实重复>=3次）：{catch_cands}\n\n"
+            f"【其他群友提到或回复 TA 的真实片段（辅助核实真实花名与群内印象）】\n{others_str}\n\n"
+            f"【TA 跨早/中/近全历史的分层真实发言抽样（共 {len(sample_lines)} 条）】\n"
+            + "\n".join(sample_lines)
+        )
+
+        try:
+            raw_ai = self.llm.chat(
+                [
+                    {"role": "system", "content": DEEP_PROFILE_PROMPT},
+                    {"role": "user", "content": payload},
+                ],
+                temperature=0.32,
+                max_tokens=1600,
+                json_mode=True,
+                reasoning_effort="none",
+                timeout_sec=75,
+            )
+        except LLMError as exc:
+            return {"ok": False, "error": f"深度重塑模型调用失败：{exc}"}
+
+        parsed = _extract_json_dict(raw_ai)
+        if not parsed:
+            try:
+                parsed = json.loads(raw_ai.strip().strip("`"))
+            except Exception:
+                parsed = None
+        if not isinstance(parsed, dict):
+            return {"ok": False, "error": "模型未返回有效 JSON 画像"}
+
+        imp_sum = _scrub_denied_from_text(
+            redact_sensitive(" ".join(str(parsed.get("impression_summary") or "").split())), denied_set
+        )[:80]
+        pers = strip_batch_journal_noise(
+            _scrub_denied_from_text(redact_sensitive(" ".join(str(parsed.get("personality") or "").split())), denied_set)
+        )[:160]
+        style = strip_batch_journal_noise(
+            _scrub_denied_from_text(redact_sensitive(" ".join(str(parsed.get("speaking_style") or "").split())), denied_set)
+        )[:150]
+        exp = _scrub_denied_from_text(
+            redact_sensitive(" ".join(str(parsed.get("expertise") or "").split())), denied_set
+        )[:120]
+        bonds = redact_sensitive(" ".join(str(parsed.get("social_bonds") or "").split()))[:160]
+        rel = redact_sensitive(" ".join(str(parsed.get("relation_notes") or "").split()))[:160]
+        evid = redact_sensitive(" ".join(str(parsed.get("evidence") or "").split()))[:180]
+        interests = _join_clean_list(parsed.get("interests"), max_items=6, item_max=16, sep="、")
+        catch = clean_catchphrases(parsed.get("catchphrases"), max_items=4, bot_aliases=self.config.bot_aliases, sep="、")
+
+        new_aliases_raw = _join_clean_list(parsed.get("aliases"), max_items=5, item_max=16, sep="、")
+        if denied_set and new_aliases_raw:
+            new_aliases_raw = "、".join(
+                t.strip() for t in re.split(r"[,，、/\n]+", new_aliases_raw)
+                if t.strip() and t.strip().lower() not in denied_set
+            )
+        # 若旧花名里已有被认可的且未禁用，新输出为空时保底不丢
+        final_aliases = new_aliases_raw or (
+            "、".join(
+                t.strip() for t in re.split(r"[,，、/\n]+", str(old_pf.get("aliases") or ""))
+                if t.strip() and t.strip().lower() not in denied_set
+            )
+        )
+        anchors = _join_clean_list(parsed.get("memory_anchors"), max_items=4, item_max=48, sep="\n")
+        quotes_txt = _join_clean_list(parsed.get("sample_quotes"), max_items=3, item_max=48, sep="\n")
+
+        saved = self.storage.upsert_member_profile(
+            chat_id=cid,
+            user_id=uid,
+            user_name=uname,
+            username=handle,
+            aliases=final_aliases,
+            impression_summary=imp_sum,
+            personality=pers or strip_batch_journal_noise(str(old_pf.get("personality") or "")),
+            speaking_style=style or strip_batch_journal_noise(str(old_pf.get("speaking_style") or "")),
+            expertise=exp,
+            catchphrases=catch,
+            social_bonds=bonds,
+            interests=interests or str(old_pf.get("interests") or ""),
+            relation_notes=rel,
+            memory_anchors=anchors,
+            sample_quotes=quotes_txt or str(old_pf.get("sample_quotes") or ""),
+            evidence_notes=evid or "基于跨全历史分层发言与量化行为指纹深度侧写",
+            behavior_metrics_json=json.dumps(metrics_store, ensure_ascii=False),
+            msg_count=max(int(old_pf.get("msg_count") or 0), int(metrics.get("raw_total_msgs") or 0)),
+            last_msg_id=int(metrics.get("last_msg_id") or 0),
+            confidence=min(0.98, 0.78 + min(0.20, metrics_store["total_msgs"] * 0.002)),
+        )
+        saved["is_owner"] = is_owner
+        return {"ok": True, "profile": saved, "metrics": metrics_store}
+
+    def rebuild_chat_profiles(
+        self,
+        chat_id: int,
+        *,
+        chat_title: str = "",
+        max_users: int = 20,
+        min_msgs: int = 8,
+    ) -> dict:
+        """全群画像深度重塑：优先把 👑 主人放第一位，再按发言深度逐个彻底重析，全面洗净历史流水账。"""
+        cid = int(chat_id)
+        if cid >= 0:
+            return {"ok": False, "error": "仅支持群聊重塑画像"}
+        speakers = self.storage.list_top_chat_speakers(cid, min_msgs=min_msgs, limit=max(1, min(40, int(max_users or 20))))
+        # 把已有画像但当前发言少于 min_msgs 的也补齐，且确保主人永远排第一位
+        seen = {int(s["user_id"]) for s in speakers}
+        for existing in self.storage.list_member_profiles(chat_id=cid, limit=40):
+            e_uid = int(existing["user_id"])
+            if e_uid not in seen and e_uid > 0:
+                speakers.append({
+                    "user_id": e_uid,
+                    "user_name": existing.get("user_name") or "",
+                    "username": existing.get("username") or "",
+                    "msg_count": int(existing.get("msg_count") or 0),
+                })
+                seen.add(e_uid)
+        speakers.sort(
+            key=lambda s: (
+                1 if self.is_owner_member(int(s["user_id"]), str(s.get("username") or "")) else 0,
+                int(s.get("msg_count") or 0),
+            ),
+            reverse=True,
+        )
+        targets = speakers[: max(1, min(35, int(max_users or 20)))]
+        if not targets:
+            return {"ok": False, "error": "本群暂无足够发言记录可供深度重塑"}
+
+        eff_title = chat_title or str(self.storage.get_chat_settings(cid).get("title") or cid)
+        done = 0
+        failed = 0
+        owner_done = False
+        for idx, sp in enumerate(targets, 1):
+            if self._stopped:
+                break
+            uid = int(sp["user_id"])
+            nm = str(sp.get("user_name") or uid)
+            is_own = self.is_owner_member(uid, str(sp.get("username") or ""))
+            self._update_job(
+                cid,
+                running=True,
+                phase=f"正在深度重塑画像 ({idx}/{len(targets)})：{'👑 ' if is_own else ''}{nm}",
+                detail=f"已完成 {done} 人 · 彻底去流水账与高频口头禅验证",
+            )
+            res = self.deep_analyze_member_profile(cid, uid, chat_title=eff_title)
+            if res.get("ok"):
+                done += 1
+                if is_own:
+                    owner_done = True
+            else:
+                failed += 1
+        return {
+            "ok": done > 0,
+            "chat_id": cid,
+            "chat_title": eff_title,
+            "total_targets": len(targets),
+            "rebuilt": done,
+            "failed": failed,
+            "owner_rebuilt": owner_done,
+        }
+
+    def start_async_profile_rebuild(self, chat_id: int, *, chat_title: str = "", max_users: int = 20) -> dict:
+        cid = int(chat_id)
+        with self._lock:
+            cur = self._job_status.get(cid)
+            if cid in self._running_chats or (cur and cur.get("running")):
+                return dict(cur or {"chat_id": cid, "running": True, "phase": "后台任务运行中…", "updated_at": time.time()})
+            self._running_chats.add(cid)
+        init_job = self._update_job(cid, running=True, phase="准备启动全群群友深度印象重塑（含主人识别）…")
+
+        def _worker() -> None:
+            try:
+                res = self.rebuild_chat_profiles(cid, chat_title=chat_title, max_users=max_users)
+                if res.get("ok"):
+                    self._update_job(
+                        cid,
+                        running=False,
+                        phase="completed",
+                        detail=f"深度重塑完成：共焕新 {res.get('rebuilt', 0)}/{res.get('total_targets', 0)} 位成员画像（主人已识别）",
+                        result=res,
+                    )
+                else:
+                    self._update_job(cid, running=False, phase="failed", detail=str(res.get("error") or "重塑失败"), result=res)
+            except Exception as exc:
+                self._update_job(cid, running=False, phase="failed", detail=str(exc))
+            finally:
+                with self._lock:
+                    self._running_chats.discard(cid)
+
+        threading.Thread(target=_worker, name=f"chaichai-profile-rebuild-{cid}", daemon=True).start()
+        return init_job
+
     def _format_messages_for_learning(
         self,
         msgs: list[dict],
@@ -488,7 +931,8 @@ class SocialMemoryLearner:
                     r_txt = r_txt or " ".join(str(parent.get("text") or "").split())[:36]
             reply_part = f" (↪回复 {r_user}{'「' + r_txt + '」' if r_txt else ''})" if (r_id > 0 or r_user or r_txt) else ""
             safe_txt = redact_sensitive(txt)[:200]
-            line = f"{dt.strftime('%H:%M:%S')} {uname}[uid:{uid}][#{mid}]{reply_part}: {safe_txt}"
+            owner_tag = "[👑主人/开发者]" if self.is_owner_member(uid, username) else ""
+            line = f"{dt.strftime('%H:%M:%S')} {uname}{owner_tag}[uid:{uid}][#{mid}]{reply_part}: {safe_txt}"
             if used + len(line) + 1 > max_chars:
                 break
             lines.append(line)
@@ -543,8 +987,10 @@ class SocialMemoryLearner:
                 exp_part = f" | 专长:{pf['expertise']}" if pf.get("expertise") else ""
                 bond_part = f" | 关系:{pf['social_bonds']}" if pf.get("social_bonds") else ""
                 old_profiles_lines.append(
-                    f"- uid:{uid} {pf['user_name']}（累计发言:{pf.get('msg_count', 0)}条 | 花名:{pf.get('aliases') or '无'}）"
-                    f" | 性格:{pf.get('personality') or '未知'} | 风格:{pf.get('speaking_style') or '未知'}"
+                    f"- uid:{uid} {pf['user_name']}{'[👑主人/开发者]' if self.is_owner_member(uid, str(pf.get('username') or '')) else ''}"
+                    f"（累计发言:{pf.get('msg_count', 0)}条 | 花名:{pf.get('aliases') or '无'}）"
+                    f" | 性格:{strip_batch_journal_noise(str(pf.get('personality') or '')) or '未知'}"
+                    f" | 风格:{strip_batch_journal_noise(str(pf.get('speaking_style') or '')) or '未知'}"
                     f"{exp_part}{bond_part} | 兴趣:{pf.get('interests') or '未知'}{corr_part}{deny_part}"
                 )
         prof_ctx = "\n".join(old_profiles_lines) or "（暂无）"
@@ -640,14 +1086,17 @@ class SocialMemoryLearner:
                     for tok in re.split(r"[,，、/\n]+", str(old_pf.get("denied_aliases") or ""))
                     if tok.strip()
                 }
+                raw_imp = _scrub_denied_from_text(
+                    redact_sensitive(" ".join(str(item.get("impression_summary") or "").split())), denied_set
+                )[:80]
                 raw_pers = _scrub_denied_from_text(
                     redact_sensitive(" ".join(str(item.get("personality") or "").split())), denied_set
                 )
                 raw_style = _scrub_denied_from_text(
                     redact_sensitive(" ".join(str(item.get("speaking_style") or "").split())), denied_set
                 )
-                pers = _fuse_trait_text(str(old_pf.get("personality") or ""), raw_pers, max_len=260)
-                style = _fuse_trait_text(str(old_pf.get("speaking_style") or ""), raw_style, max_len=260)
+                pers = _fuse_trait_text(str(old_pf.get("personality") or ""), raw_pers, max_len=160, clean_journal=True)
+                style = _fuse_trait_text(str(old_pf.get("speaking_style") or ""), raw_style, max_len=150, clean_journal=True)
                 if not pers and not style:
                     continue
                 new_aliases = _join_clean_list(item.get("aliases"), max_items=4, item_max=18, sep="、")
@@ -664,17 +1113,26 @@ class SocialMemoryLearner:
                 raw_exp = _scrub_denied_from_text(
                     redact_sensitive(" ".join(str(item.get("expertise") or "").split())), denied_set
                 )
-                fused_exp = _fuse_trait_text(str(old_pf.get("expertise") or ""), raw_exp, max_len=220)
-                new_catch = _join_clean_list(item.get("catchphrases"), max_items=4, item_max=22, sep="、")
-                merged_catch = _merge_csv_tokens(str(old_pf.get("catchphrases") or ""), new_catch, max_items=6, sep="、")
-                raw_bonds = redact_sensitive(" ".join(str(item.get("social_bonds") or "").split()))[:220]
-                fused_bonds = _fuse_trait_text(str(old_pf.get("social_bonds") or ""), raw_bonds, max_len=240)
+                fused_exp = _fuse_trait_text(str(old_pf.get("expertise") or ""), raw_exp, max_len=140, clean_journal=True)
+                old_catch_clean = clean_catchphrases(str(old_pf.get("catchphrases") or ""), max_items=4, bot_aliases=self.config.bot_aliases)
+                new_catch_clean = clean_catchphrases(item.get("catchphrases"), max_items=4, bot_aliases=self.config.bot_aliases)
+                merged_catch = _merge_csv_tokens(old_catch_clean, new_catch_clean, max_items=4, sep="、")
+                raw_bonds = redact_sensitive(" ".join(str(item.get("social_bonds") or "").split()))[:180]
+                fused_bonds = _fuse_trait_text(str(old_pf.get("social_bonds") or ""), raw_bonds, max_len=160, clean_journal=True)
                 rel = _fuse_trait_text(
                     str(old_pf.get("relation_notes") or ""),
-                    redact_sensitive(" ".join(str(item.get("relation_notes") or "").split()))[:180],
-                    max_len=220,
+                    redact_sensitive(" ".join(str(item.get("relation_notes") or "").split()))[:160],
+                    max_len=160,
+                    clean_journal=True,
                 )
-                evid = redact_sensitive(" ".join(str(item.get("evidence") or "").split()))[:260] or str(old_pf.get("evidence_notes") or "")
+                new_anchors = _join_clean_list(item.get("memory_anchors"), max_items=2, item_max=48, sep="\n")
+                old_anchors = str(old_pf.get("memory_anchors") or "").strip()
+                if old_anchors and new_anchors:
+                    anc_union = list(dict.fromkeys([*old_anchors.splitlines(), *new_anchors.splitlines()]))[:4]
+                    merged_anchors = "\n".join(x for x in anc_union if x.strip())
+                else:
+                    merged_anchors = new_anchors or old_anchors
+                evid = redact_sensitive(" ".join(str(item.get("evidence") or "").split()))[:200] or str(old_pf.get("evidence_notes") or "")
                 quotes_txt = _join_clean_list(item.get("sample_quotes"), max_items=3, item_max=48, sep="\n")
                 old_q = str(old_pf.get("sample_quotes") or "").strip()
                 if old_q and quotes_txt:
@@ -691,6 +1149,7 @@ class SocialMemoryLearner:
                     user_name=st["user_name"],
                     username=st["username"],
                     aliases=merged_aliases,
+                    impression_summary=raw_imp or str(old_pf.get("impression_summary") or ""),
                     personality=pers,
                     speaking_style=style,
                     expertise=fused_exp,
@@ -698,6 +1157,7 @@ class SocialMemoryLearner:
                     social_bonds=fused_bonds,
                     interests=merged_int,
                     relation_notes=rel,
+                    memory_anchors=merged_anchors,
                     sample_quotes=quotes_txt,
                     evidence_notes=evid,
                     msg_count=eff_cnt,
@@ -1200,9 +1660,10 @@ class SocialMemoryLearner:
             corr_s = f" | 【已锁定澄清:{p['correction_notes']}】" if p.get("correction_notes") else ""
             deny_s = f" | 【禁用花名:{p['denied_aliases']}】" if p.get("denied_aliases") else ""
             prof_lines.append(
-                f"- [uid:{p['user_id']}] {p['user_name']}（花名:{p.get('aliases') or '无'} | 累计发言:{p.get('msg_count', 0)}条）"
-                f" 性格:{p.get('personality') or ''} | 风格:{p.get('speaking_style') or ''}"
-                f" | 专长:{p.get('expertise') or '待提炼'} | 口头禅:{p.get('catchphrases') or '无'}"
+                f"- [uid:{p['user_id']}] {p['user_name']}{'[👑主人]' if self.is_owner_member(int(p['user_id']), str(p.get('username') or '')) else ''}"
+                f"（花名:{p.get('aliases') or '无'} | 累计发言:{p.get('msg_count', 0)}条）"
+                f" 性格:{strip_batch_journal_noise(str(p.get('personality') or ''))} | 风格:{strip_batch_journal_noise(str(p.get('speaking_style') or ''))}"
+                f" | 专长:{p.get('expertise') or '待提炼'} | 口头禅:{clean_catchphrases(str(p.get('catchphrases') or ''), bot_aliases=self.config.bot_aliases) or '无'}"
                 f" | 关系:{p.get('social_bonds') or '待提炼'} | 兴趣:{p.get('interests') or ''}{corr_s}{deny_s}"
             )
         prev_syn_txt = (
@@ -1464,26 +1925,34 @@ class SocialMemoryLearner:
                     for tok in re.split(r"[,，、/\n]+", str(old_pf.get("denied_aliases") or ""))
                     if tok.strip()
                 }
+                imp_s = _scrub_denied_from_text(
+                    redact_sensitive(" ".join(str(rp.get("impression_summary") or "").split())), denied_set
+                )[:80]
                 pers = _fuse_trait_text(
                     str(old_pf.get("personality") or ""),
                     _scrub_denied_from_text(redact_sensitive(" ".join(str(rp.get("personality") or "").split())), denied_set),
-                    max_len=260,
+                    max_len=160,
+                    clean_journal=True,
                 )
                 style = _fuse_trait_text(
                     str(old_pf.get("speaking_style") or ""),
                     _scrub_denied_from_text(redact_sensitive(" ".join(str(rp.get("speaking_style") or "").split())), denied_set),
-                    max_len=260,
+                    max_len=150,
+                    clean_journal=True,
                 )
                 exp = _fuse_trait_text(
                     str(old_pf.get("expertise") or ""),
                     _scrub_denied_from_text(redact_sensitive(" ".join(str(rp.get("expertise") or "").split())), denied_set),
-                    max_len=220,
+                    max_len=140,
+                    clean_journal=True,
                 )
-                catch_s = _join_clean_list(rp.get("catchphrases"), max_items=4, item_max=22, sep="、")
+                catch_s = clean_catchphrases(rp.get("catchphrases"), max_items=4, bot_aliases=self.config.bot_aliases, sep="、")
+                old_catch_c = clean_catchphrases(str(old_pf.get("catchphrases") or ""), max_items=4, bot_aliases=self.config.bot_aliases, sep="、")
                 bonds_s = _fuse_trait_text(
                     str(old_pf.get("social_bonds") or ""),
-                    redact_sensitive(" ".join(str(rp.get("social_bonds") or "").split()))[:200],
-                    max_len=240,
+                    redact_sensitive(" ".join(str(rp.get("social_bonds") or "").split()))[:180],
+                    max_len=160,
+                    clean_journal=True,
                 )
                 self.storage.upsert_member_profile(
                     chat_id=cid,
@@ -1491,10 +1960,11 @@ class SocialMemoryLearner:
                     user_name=str(old_pf.get("user_name") or ""),
                     username=str(old_pf.get("username") or ""),
                     aliases=str(old_pf.get("aliases") or ""),
-                    personality=pers or str(old_pf.get("personality") or ""),
-                    speaking_style=style or str(old_pf.get("speaking_style") or ""),
+                    impression_summary=imp_s or str(old_pf.get("impression_summary") or ""),
+                    personality=pers or strip_batch_journal_noise(str(old_pf.get("personality") or "")),
+                    speaking_style=style or strip_batch_journal_noise(str(old_pf.get("speaking_style") or "")),
                     expertise=exp or str(old_pf.get("expertise") or ""),
-                    catchphrases=_merge_csv_tokens(str(old_pf.get("catchphrases") or ""), catch_s, max_items=6, sep="、"),
+                    catchphrases=catch_s or old_catch_c,
                     social_bonds=bonds_s or str(old_pf.get("social_bonds") or ""),
                     interests=str(old_pf.get("interests") or ""),
                     relation_notes=str(old_pf.get("relation_notes") or ""),
@@ -1735,22 +2205,28 @@ class SocialMemoryLearner:
     @staticmethod
     def _format_profile_brief_lines(pf: dict) -> list[str]:
         bits: list[str] = []
+        if pf.get("impression_summary"):
+            bits.append(f"核心灵魂印象：{pf['impression_summary']}")
         if pf.get("aliases"):
             bits.append(f"群内花名：{pf['aliases']}")
         if pf.get("personality"):
-            bits.append(f"性格特征：{pf['personality']}")
+            bits.append(f"性格底色：{strip_batch_journal_noise(str(pf['personality'])) or pf['personality']}")
         if pf.get("speaking_style"):
-            bits.append(f"说话方式：{pf['speaking_style']}")
+            bits.append(f"说话节奏：{strip_batch_journal_noise(str(pf['speaking_style'])) or pf['speaking_style']}")
         if pf.get("expertise"):
             bits.append(f"擅长担当：{pf['expertise']}")
         if pf.get("catchphrases"):
-            bits.append(f"常用口头禅：{pf['catchphrases']}")
+            bits.append(f"高频口头禅：{pf['catchphrases']}")
         if pf.get("social_bonds"):
             bits.append(f"熟人关系：{pf['social_bonds']}")
         if pf.get("interests"):
-            bits.append(f"常聊兴趣：{pf['interests']}")
+            bits.append(f"长期关注：{pf['interests']}")
         if pf.get("relation_notes"):
-            bits.append(f"互动默契：{pf['relation_notes']}")
+            bits.append(f"相处默契：{pf['relation_notes']}")
+        if pf.get("memory_anchors"):
+            anc = "；".join(x.strip() for x in str(pf["memory_anchors"]).splitlines() if x.strip())[:160]
+            if anc:
+                bits.append(f"关键记忆锚点：{anc}")
         if pf.get("denied_aliases"):
             bits.append(f"切勿误叫的错称呼：{pf['denied_aliases']}")
         if pf.get("correction_notes"):
@@ -1793,16 +2269,19 @@ class SocialMemoryLearner:
                     + "\n".join(syn_bits)
                 )
 
-        # 第 2 层：当前发言群友画像 + 句中提及群友联动画像
+        # 第 2 层：当前发言群友画像 + 句中提及群友联动画像（精准认出 👑 主人！）
         if int(user_id) > 0:
             pf = self.storage.get_member_profile(chat_id, user_id)
-            if pf and (pf.get("personality") or pf.get("speaking_style") or pf.get("expertise") or pf.get("interests")):
+            if pf and (pf.get("impression_summary") or pf.get("personality") or pf.get("speaking_style") or pf.get("expertise") or pf.get("interests")):
                 bits = self._format_profile_brief_lines(pf)
                 if bits:
-                    sections.append(
-                        f"【你熟悉的当前对话群友 {user_name}（顺着对方性格与节奏自然接梗，绝不要说「我记录了你的画像」）】\n"
-                        + "\n".join(f"- {b}" for b in bits)
+                    is_own = self.is_owner_member(int(user_id), str(pf.get("username") or ""))
+                    hdr = (
+                        f"【👑 你的唯一主人 {user_name} 的深度印象（最亲近熟稔的开发者本人，懂 TA 的脾气节奏，绝不生硬说「我记录了你的画像」）】"
+                        if is_own
+                        else f"【你熟悉的当前对话群友 {user_name}（顺着对方性格与节奏自然接梗，绝不要说「我记录了你的画像」）】"
                     )
+                    sections.append(hdr + "\n" + "\n".join(f"- {b}" for b in bits))
 
         if int(chat_id) < 0 and query:
             mentioned_pfs = self.storage.find_mentioned_member_profiles(
@@ -1812,20 +2291,21 @@ class SocialMemoryLearner:
                 m_lines: list[str] = []
                 for mp in mentioned_pfs:
                     m_name = str(mp.get("user_name") or "群友")
+                    own_mark = "[👑主人]" if self.is_owner_member(int(mp.get("user_id") or 0), str(mp.get("username") or "")) else ""
                     al_s = f"（花名：{mp['aliases']}）" if mp.get("aliases") else ""
                     core_bits = [
                         x
                         for x in (
+                            mp.get("impression_summary"),
                             mp.get("expertise"),
-                            mp.get("personality"),
-                            mp.get("speaking_style"),
+                            strip_batch_journal_noise(str(mp.get("personality") or "")),
                             mp.get("social_bonds"),
                             (f"禁用错称呼:{mp['denied_aliases']}" if mp.get("denied_aliases") else ""),
                         )
                         if x
                     ]
                     if core_bits:
-                        m_lines.append(f"- {m_name}{al_s}：{'；'.join(core_bits)[:180]}")
+                        m_lines.append(f"- {m_name}{own_mark}{al_s}：{'；'.join(core_bits)[:180]}")
                 if m_lines:
                     sections.append("【话题中提及的本群其他熟人印象】\n" + "\n".join(m_lines))
 
@@ -2430,43 +2910,70 @@ class SocialMemoryLearner:
         can_edit: bool = False,
         permission_blocked: bool = False,
     ) -> str:
-        uname = html.escape(str(profile.get("user_name") or f"群友{profile.get('user_id')}"))
+        uid = int(profile.get("user_id") or 0)
+        is_target_owner = self.is_owner_member(uid, str(profile.get("username") or ""))
+        uname = html.escape(str(profile.get("user_name") or f"群友{uid}"))
+        imp_sum = html.escape(str(profile.get("impression_summary") or "").strip())
         aliases = html.escape(str(profile.get("aliases") or "暂无"))
-        pers = html.escape(str(profile.get("personality") or "还在观察熟悉中～"))
-        style = html.escape(str(profile.get("speaking_style") or "还在观察熟悉中～"))
+        pers = html.escape(strip_batch_journal_noise(str(profile.get("personality") or "")) or str(profile.get("personality") or "还在观察熟悉中～"))
+        style = html.escape(strip_batch_journal_noise(str(profile.get("speaking_style") or "")) or str(profile.get("speaking_style") or "还在观察熟悉中～"))
         interests = html.escape(str(profile.get("interests") or "暂无"))
         rel = html.escape(str(profile.get("relation_notes") or ""))
         corr = html.escape(str(profile.get("correction_notes") or ""))
         denied = html.escape(str(profile.get("denied_aliases") or ""))
+        anchors = [x.strip() for x in str(profile.get("memory_anchors") or "").splitlines() if x.strip()]
+        metrics: dict[str, Any] = {}
+        try:
+            metrics = json.loads(str(profile.get("behavior_metrics_json") or "{}"))
+            if not isinstance(metrics, dict):
+                metrics = {}
+        except Exception:
+            metrics = {}
 
-        title_badge = "已当场纠偏 ✅" if applied_summary else "学习依据与画像 🔍"
-        lines: list[str] = [f"🐾 <b>关于 {uname} 的印象 · {title_badge}</b>"]
+        title_badge = "已当场纠偏 ✅" if applied_summary else "深度印象档案 ✨"
+        head_prefix = f"👑 <b>关于主人 {uname} 的印象 · {title_badge}</b>" if is_target_owner else f"🐾 <b>关于 {uname} 的印象 · {title_badge}</b>"
+        lines: list[str] = [head_prefix]
+        if imp_sum:
+            lines.append(f"<i>「{imp_sum}」</i>")
         if explanation:
             lines.append("")
             lines.append(html.escape(explanation))
         if applied_summary:
             lines.append(f"\n✅ <b>本次修正</b>：{html.escape(applied_summary)}")
 
-        # 当前/修正后的画像块
-        pf_lines = [
+        # 当前/修正后的深度画像块
+        pf_lines = []
+        if is_target_owner:
+            pf_lines.append("• <b>身份认证</b>：<code>👑 柴柴的唯一主人 / 开发者</code>")
+        if metrics.get("avg_chars") or metrics.get("peak_period"):
+            pf_lines.append(
+                f"• <b>发言指纹</b>：累计 {int(profile.get('msg_count') or metrics.get('raw_total_msgs') or 0)} 条"
+                + (f" · {html.escape(str(metrics.get('length_style') or ''))}(均长 {metrics.get('avg_chars')} 字)" if metrics.get("avg_chars") else "")
+                + (f" · {html.escape(str(metrics.get('peak_period') or ''))}" if metrics.get("peak_period") else "")
+            )
+        pf_lines.extend([
             f"• <b>花名</b>：{aliases}",
-            f"• <b>性格</b>：{pers}",
-            f"• <b>风格</b>：{style}",
-        ]
+            f"• <b>性格底色</b>：{pers}",
+            f"• <b>说话节奏</b>：{style}",
+        ])
         if profile.get("expertise"):
             pf_lines.append(f"• <b>专长担当</b>：{html.escape(str(profile['expertise']))}")
         if profile.get("catchphrases"):
-            pf_lines.append(f"• <b>口头禅</b>：{html.escape(str(profile['catchphrases']))}")
+            pf_lines.append(f"• <b>高频口头禅</b>：<code>{html.escape(str(profile['catchphrases']))}</code>")
         if profile.get("social_bonds"):
             pf_lines.append(f"• <b>熟人关系</b>：{html.escape(str(profile['social_bonds']))}")
-        pf_lines.append(f"• <b>常聊</b>：{interests}")
+        pf_lines.append(f"• <b>长期关注</b>：{interests}")
         if rel:
-            pf_lines.append(f"• <b>互动</b>：{rel}")
+            pf_lines.append(f"• <b>相处默契</b>：{rel}")
         if denied:
             pf_lines.append(f"• <b>已排除错花名</b>：<code>{denied}</code>（后续学习永不再认错）")
         if corr:
             pf_lines.append(f"• <b>已锁定澄清</b>：{corr[:140]}")
-        lines.append("\n<blockquote><b>🧠 柴柴当前的记忆</b>\n" + "\n".join(pf_lines) + "</blockquote>")
+        lines.append("\n<blockquote><b>🧠 柴柴当前的深度印象</b>\n" + "\n".join(pf_lines) + "</blockquote>")
+
+        if anchors:
+            anc_lines = [f"• {html.escape(a)}" for a in anchors[:4]]
+            lines.append("\n<blockquote><b>📌 记住的长期记忆锚点</b>\n" + "\n".join(anc_lines) + "</blockquote>")
 
         # 真实原话依据块
         ev_lines = self._format_evidence_lines(evidence_msgs or [], max_items=4)
@@ -2482,7 +2989,7 @@ class SocialMemoryLearner:
             lines.append("\n<i>🔒 为防群友互相恶搞贴标签，只能由本人或主人直接修改画像哦～可以让本人来喊我「柴柴 改一下我的画像：…」！</i>")
         elif can_edit and not applied_summary:
             lines.append(
-                "\n<i>✏️ 觉得哪里不对随时直接说，例如：</i>\n"
-                "<code>柴柴 我不是波桑也不是泰国王子</code> 或 <code>/ccfixme 我其实是温和潜水党</code>"
+                "\n<i>✏️ 发送 <code>/ccme refresh</code> 可基于全历史发言立即深度重析；觉得哪里不对可直接发：</i>\n"
+                "<code>/ccfixme 我其实是温和潜水党</code>"
             )
         return "\n".join(lines)
