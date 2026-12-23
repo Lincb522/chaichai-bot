@@ -62,9 +62,11 @@ from .human_soul import (
 )
 from .emotion_engine import (
     ChaiChaiSoulEngine,
+    detect_user_emotion,
     estimate_typing_delay,
     extract_bond_or_mood_intent,
     extract_pet_name_intent,
+    get_bond_tier,
     split_human_bubbles,
     strip_bubble_markers,
     validate_pet_name,
@@ -4000,6 +4002,345 @@ class ChaiChaiBot(ChaiChaiExtensionsMixin, ChaiChaiExtensionsV2Mixin, ChaiChaiPe
                 {"title": w.title, "url": w.url, "snippet": w.snippet[:160]}
                 for w in web_results
             ],
+        }
+
+    # ── 桌面宠物联动大脑接口（/api/pet/*） ────────────────────
+    def pet_status(self, *, persona_id: str | None = None) -> dict[str, Any]:
+        """返回桌宠所需的柴柴完整状态：人设列表、生物钟、心境、亲密度、Skill 清单与联网引擎状态。"""
+        rt = self.runtime.get_all()
+        active = self._effective_persona(persona_id_override=persona_id)
+        personas = [
+            {
+                "id": str(p.get("id") or ""),
+                "name": str(p.get("name") or ""),
+                "description": str(p.get("description") or p.get("tagline") or "")[:90],
+                "is_active": str(p.get("id") or "") == str(active.get("id") or ""),
+            }
+            for p in self.runtime.list_personas()
+        ]
+        clock = self.soul.circadian()
+        mood = self.soul.get_chat_mood(0)
+        owner_uid = int(self.config.owner_tg_ids[0]) if self.config.owner_tg_ids else 0
+        pet_pats = int(self.storage.get_kv("pet:interact_count", "0") or 0)
+        pet_bones = int(self.storage.get_kv("pet:bones_fed", "0") or 0)
+        bond_info: dict[str, Any] = {
+            "level": min(6, 1 + pet_pats // 15),
+            "title": "桌边熟人" if pet_pats < 15 else ("摸鱼搭子" if pet_pats < 45 else "心尖桌宠"),
+            "affinity": pet_pats * 5,
+            "progress_pct": min(100, (pet_pats % 15) * 100 // 15) if pet_pats < 75 else 100,
+            "bones": pet_bones,
+            "pet_interactions": pet_pats,
+        }
+        if owner_uid > 0:
+            try:
+                rel = self.storage.get_user_relationship(owner_uid)
+                if rel:
+                    tier = get_bond_tier(int(rel.get("affinity") or 0) + pet_pats * 2)
+                    bond_info.update(
+                        {
+                            "level": tier["level"],
+                            "title": tier["title"],
+                            "affinity": tier["affinity"],
+                            "progress_pct": tier["progress_pct"],
+                        }
+                    )
+                ub = self.storage.get_user_bones(0, owner_uid)
+                if ub and int(ub.get("bones") or 0) > 0:
+                    bond_info["bones"] = int(ub["bones"])
+            except Exception:
+                pass
+        skills_raw = self.storage.list_installed_skills(chat_id=0, include_global=True, enabled_only=True)
+        skills = [
+            {
+                "id": int(s["id"]),
+                "slug": str(s.get("slug") or ""),
+                "name": str(s.get("name") or ""),
+                "category": str(s.get("category") or "workflow"),
+                "activation_mode": str(s.get("activation_mode") or "auto"),
+                "description": str(s.get("distilled_summary") or s.get("description") or "")[:90],
+                "use_count": int(s.get("use_count") or 0),
+            }
+            for s in skills_raw[:24]
+        ]
+        brain = self.storage.get_skill_brain_state(0)
+        return {
+            "bot_name": str(rt.get("bot_name") or self.config.bot_name or "柴柴"),
+            "llm_ready": bool(self.llm.ready),
+            "web_search_provider": self.web.active_provider,
+            "active_persona": {"id": str(active.get("id") or ""), "name": str(active.get("name") or "")},
+            "personas": personas,
+            "clock": {
+                "slot": str(clock.get("slot") or ""),
+                "label": str(clock.get("label") or ""),
+                "hour": int(clock.get("hour") or 12),
+                "hint": str(clock.get("vibe") or ""),
+            },
+            "mood": {
+                "key": str(mood.get("mood_key") or "sunny"),
+                "emoji": str(mood.get("emoji") or "🌤️"),
+                "label": str(mood.get("label") or "元气晴朗"),
+                "desc": str(mood.get("desc") or ""),
+            },
+            "bond": bond_info,
+            "skills": skills,
+            "brain_version": int((brain or {}).get("distill_version") or 0),
+        }
+
+    def pet_chat(
+        self,
+        message: str,
+        *,
+        history: list[dict[str, Any]] | None = None,
+        persona_id: str | None = None,
+        use_web: bool = True,
+        force_web: bool = False,
+        image_data_url: str = "",
+    ) -> dict[str, Any]:
+        """桌宠直连柴柴大脑对话：完整融合人设 + 活人情感 2.0 + Skill 大脑 + 联网搜索 3.0 + 去 AI 清洗。"""
+        q = str(message or "").strip()
+        if not q and not image_data_url:
+            raise ValueError("请输入想跟柴柴说的话")
+        if not q:
+            q = "帮我看看这张图里有什么，给点实在建议"
+        rt = self.runtime.get_all()
+        persona = self._effective_persona(persona_id_override=persona_id)
+        sig = detect_user_emotion(q)
+        clock = self.soul.circadian()
+        mood = self.soul.get_chat_mood(0)
+
+        # 1. URL 直读与联网搜索 3.0
+        direct_pages = self.web.fetch_urls_from_text(q, max_urls=2) if use_web else []
+        web_results = []
+        searched_pages = []
+        q_analysis = analyze_search_query(q)
+        explicit_web = bool(force_web or q_analysis["is_explicit_search"])
+        if use_web and self.web.active_provider != "off" and (explicit_web or should_search_web(q, 0.0)):
+            web_results, searched_pages = self.web.smart_search(q, deep_read=explicit_web)
+        all_pages = [*direct_pages, *(p for p in searched_pages if p.url not in {dp.url for dp in direct_pages})]
+
+        # 2. Skill 大脑自动唤醒 + needs_web 补搜
+        brain_block, active_skills = self.skill_brain.build_brain_prompt_context(q, chat_id=0, record_usage=True)
+        if (
+            use_web
+            and not web_results
+            and not all_pages
+            and any(bool(s.get("needs_web")) for s in active_skills)
+            and self.web.active_provider != "off"
+        ):
+            try:
+                web_results, searched_pages = self.web.search_deep(q, limit=4)
+                all_pages = searched_pages
+            except Exception:
+                pass
+
+        web_text = self.web.format_context(web_results, all_pages)
+
+        if not self.llm.ready:
+            fallback_reply = (
+                "汪～服务端大模型还没填 API Key 呢，不过刚帮你翻到了这些资料：\n"
+                + "\n".join(f"• {r.title}：{r.snippet[:90]}" for r in web_results[:3])
+                if web_results
+                else "汪～服务端大模型暂时还没配置好，去后台填一下模型 Key 就能跟我畅聊啦！"
+            )
+            return {
+                "ok": True,
+                "reply": fallback_reply,
+                "pet_state": "think" if web_results else "idle",
+                "emotion": sig.kind,
+                "persona_id": str(persona.get("id") or ""),
+                "persona_name": str(persona.get("name") or ""),
+                "used_web": bool(web_results or all_pages),
+                "web_sources": [{"title": r.title, "url": r.url, "source": r.source} for r in web_results[:4]],
+                "used_skills": [{"id": int(s["id"]), "name": str(s["name"]), "slug": str(s["slug"])} for s in active_skills],
+                "mood": {"emoji": mood.get("emoji", "🌤️"), "label": mood.get("label", "元气晴朗")},
+                "clock": {"slot": clock.get("slot", ""), "label": clock.get("label", "")},
+            }
+
+        sys_prompt = (
+            self._compose_system_prompt(persona, is_official=False)
+            + "\n\n【桌面宠物贴身陪伴模式】\n"
+            "- 你现在正化作一只活灵活现的桌面小柴犬趴在主人的电脑屏幕角落里陪 TA 干活、摸鱼、查资料！\n"
+            "- 默认回复简洁利落、有活人温度（日常闲聊 1–3 句短小精悍，技术排障/搜软件/干货问答结构清晰直给结论），绝不写 AI 客套开场和总结废话。\n"
+            "- 若下方给出了联网检索或网页正文参考，严格据实作答；若未搜到确切内容请坦诚直说，绝不瞎编。"
+        )
+        msgs: list[dict[str, Any]] = [{"role": "system", "content": sys_prompt}]
+        for h in (history or [])[-8:]:
+            role = str(h.get("role") or "")
+            content = str(h.get("content") or "").strip()
+            if role in {"user", "assistant"} and content:
+                msgs.append({"role": role, "content": content[:1200]})
+
+        user_parts: list[str] = [
+            f"【此刻生物钟与心境】{clock.get('label', '')} · {mood.get('emoji', '🌤️')} {mood.get('label', '')}",
+        ]
+        if sig.kind != "neutral":
+            user_parts.append(f"【对方情绪感知】{sig.label} — {sig.empathy_directive}")
+        if brain_block:
+            user_parts.append(brain_block)
+        if web_text:
+            user_parts.append(
+                "【联网搜索与软件档案参考（严格据实回答，优先采信 App Store 官方 / GitHub / 网页正文直读）】\n"
+                + web_text
+            )
+        elif explicit_web:
+            user_parts.append("【联网检索状态】暂未命中高相关公开资料，请坦诚说明没搜到，绝不编造。")
+        user_parts.append(f"【桌边主人刚对你说】\n{q}")
+        user_text = "\n\n".join(user_parts)
+
+        if image_data_url and str(image_data_url).startswith("data:image/"):
+            msgs.append(
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": user_text},
+                        {"type": "image_url", "image_url": {"url": str(image_data_url)[:3_000_000]}},
+                    ],
+                }
+            )
+        else:
+            msgs.append({"role": "user", "content": user_text})
+
+        temp = float(persona.get("temperature", self.config.llm_temperature)) if rt.get("use_persona_temp", True) else self.config.llm_temperature
+        max_tok = min(1100, int(persona.get("max_tokens", self.config.llm_max_tokens)) if rt.get("use_persona_temp", True) else self.config.llm_max_tokens)
+        try:
+            raw = self.llm.chat(msgs, temperature=temp, max_tokens=max_tok)
+        except Exception:
+            if image_data_url:
+                # 某些纯文本模型不支持 image_url 时自动回退纯文本说明
+                msgs[-1] = {"role": "user", "content": user_text + "\n（注：对方附带了一张截图，但当前模型不支持多模态识图，请友好提醒。）"}
+                raw = self.llm.chat(msgs, temperature=temp, max_tokens=max_tok)
+            else:
+                raise
+        reply = polish_human_reply(raw)
+
+        # 决定桌宠回应动作姿态
+        pet_state = "idle"
+        q_low = q.lower()
+        if any(k in q_low for k in ("晚安", "困", "睡觉", "打盹")):
+            pet_state = "sleep"
+        elif any(k in q_low for k in ("听歌", "音乐", "bgm", "歌单")):
+            pet_state = "music"
+        elif any(k in q_low for k in ("骨头", "吃", "零食", "喂你")):
+            pet_state = "eat"
+        elif sig.kind in {"celebrating", "affectionate"}:
+            pet_state = "happy"
+        elif sig.kind in {"frustrated", "teasing_banter"}:
+            pet_state = "grumpy" if sig.intensity >= 2 else "happy"
+        elif web_results or active_skills:
+            pet_state = "happy" if len(reply) < 120 else "think"
+
+        # 累计桌面互动次数
+        try:
+            cnt = int(self.storage.get_kv("pet:interact_count", "0") or 0) + 1
+            self.storage.set_kv("pet:interact_count", str(cnt))
+        except Exception:
+            pass
+
+        return {
+            "ok": True,
+            "reply": reply,
+            "pet_state": pet_state,
+            "emotion": sig.kind,
+            "persona_id": str(persona.get("id") or ""),
+            "persona_name": str(persona.get("name") or ""),
+            "used_web": bool(web_results or all_pages),
+            "web_sources": [{"title": r.title, "url": r.url, "source": r.source} for r in web_results[:4]],
+            "used_skills": [{"id": int(s["id"]), "name": str(s["name"]), "slug": str(s["slug"])} for s in active_skills],
+            "mood": {"emoji": mood.get("emoji", "🌤️"), "label": mood.get("label", "元气晴朗")},
+            "clock": {"slot": clock.get("slot", ""), "label": clock.get("label", "")},
+        }
+
+    def pet_interact(self, action: str, *, persona_id: str | None = None) -> dict[str, Any]:
+        """桌宠零延迟物理互动反馈（摸头 / 戳肚子 / 喂骨头 / 听歌 / 打盹 / 叫醒）。"""
+        import random
+        act = str(action or "pet").strip().lower()
+        persona = self._effective_persona(persona_id_override=persona_id)
+        pid = str(persona.get("id") or "shiba_lively")
+
+        lines_by_action: dict[str, tuple[str, list[str]]] = {
+            "pet": ("happy", [
+                "呼噜噜～摸头手法越来越专业了嘛！再多摸两下不许停～",
+                "尾巴已经摇成电风扇了，今天这份干活能量给你拉满！",
+                "嘿嘿，头顶毛被你撸顺了，有啥难搞的活直接丢给我帮你查～",
+            ]),
+            "poke": ("grumpy", [
+                "喂！别老戳我圆肚皮啊，再戳真要炸毛咬鼠标线了嗷！",
+                "干嘛啦戳戳戳的，闲着没事要不要搜点好玩的一起唠？",
+                "哼，肚皮是你能随便按的吗……除非拿根大骨头来换！",
+            ]),
+            "feed": ("eat", [
+                "咔嚓咔嚓！这根骨头真香，今天一定帮你把活盯得死死的！",
+                "哇大骨头！一口炫完直接满血复活，说吧接下来查啥干啥？",
+                "投喂收到！嘴里嚼着骨头也要夸你一句：老板大气！",
+            ]),
+            "music": ("music", [
+                "耳机一戴，谁也不爱～跟着节拍摇起来，写代码搬砖都带劲！",
+                "进入沉浸听歌摸鱼模式，要干活的时候随时敲我头顶哦～",
+            ]),
+            "sleep": ("sleep", [
+                "哈欠……我先蜷成一团橘白毛球打个盹，有事直接点我或按快捷键叫醒～",
+                "电量告急，挂机充电 Zzz……别太熬夜，记得歇歇眼睛呀。",
+            ]),
+            "wake": ("idle", [
+                "伸个大懒腰——柴柴满电归位！刚是不是有啥事要找我？",
+                "醒啦醒啦！耳朵竖起来了，随时待命！",
+            ]),
+        }
+        persona_spice: dict[str, dict[str, str]] = {
+            "shiba_tsundere": {
+                "pet": "才、才没有很舒服呢！只是看你累了勉强让你摸两下而已！",
+                "poke": "干嘛戳我啦！手拿开啦笨蛋，等下不理你了哦！",
+                "feed": "哼，这骨头勉强及格吧……下次记得多加点肉！",
+            },
+            "shiba_dongbei": {
+                "pet": "哎呀妈呀老铁这手劲儿可真得劲，给我撸得直迷糊！",
+                "poke": "咋滴啦老铁，老捅咕我嘎哈呀，有事儿咱直说呗！",
+                "feed": "嚯！整这么大一根骨头，老铁你是真敞亮啊，必须给你安排明白！",
+            },
+            "shiba_taiwan": {
+                "pet": "蛤～突然摸头是怎样啦，好啦看在你今天蛮辛苦的份上给你摸一下喔。",
+                "poke": "喂很烦耶不要一直戳啦！你很闲是不是啦，去写东西啦！",
+                "feed": "哇塞这骨头看起来很赞耶，算你还有点良心没有虐待小柴啦。",
+            },
+            "shiba_guangxi": {
+                "pet": "哇老表你手势够温柔喔，撸得我舒舒服服的，等下请你嗦粉！",
+                "poke": "哎哟喂表哥你莫戳我肚腩啦，再戳我真要发飙了喔！",
+                "feed": "猴赛雷！这根骨头香到灵魂出窍，老表真够意思！",
+            },
+            "shiba_minnan": {
+                "pet": "哇哩咧，摸头摸甲这么爽，今天运势一定旺旺来啦！",
+                "poke": "安怎啦一直戳，没事做来泡茶聊天卡实在啦！",
+                "feed": "水啦！这支大骨头有够赞，吃饱继续帮你拼！",
+            },
+            "shiba_ceo": {
+                "pet": "你成功引起了我的注意。摸完就乖乖去把今天的事搞定。",
+                "poke": "放肆，全屏幕只有你敢这么戳我。说吧，想要什么？",
+                "feed": "嗯，这根骨头品质尚可，赏你一个专属答疑额度。",
+            },
+            "shiba_toxic": {
+                "pet": "行了行了别撸秃了，有这闲工夫不如赶紧把手上活干完！",
+                "poke": "戳戳戳，你是拿我当解压捏捏乐呢？说事儿！",
+                "feed": "算你懂事还知道上供，行吧，今天嘴下留情一点。",
+            },
+        }
+        pet_state, pool = lines_by_action.get(act, lines_by_action["pet"])
+        reply = (persona_spice.get(pid) or {}).get(act) or random.choice(pool)
+
+        cnt = int(self.storage.get_kv("pet:interact_count", "0") or 0) + 1
+        self.storage.set_kv("pet:interact_count", str(cnt))
+        bones_fed = int(self.storage.get_kv("pet:bones_fed", "0") or 0)
+        if act == "feed":
+            bones_fed += 1
+            self.storage.set_kv("pet:bones_fed", str(bones_fed))
+        return {
+            "ok": True,
+            "action": act,
+            "pet_state": pet_state,
+            "reply": reply,
+            "persona_id": pid,
+            "persona_name": str(persona.get("name") or ""),
+            "pet_interactions": cnt,
+            "bones_fed": bones_fed,
         }
 
     def _handle_proactive_candidate(

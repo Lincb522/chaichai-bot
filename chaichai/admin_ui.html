@@ -3500,6 +3500,17 @@ function renderSettings() {
         </div>
         <div id="web-test-out" style="display:none;margin-top:8px;font-size:12px;line-height:1.55"></div>
       </div>
+      <div style="margin:8px 0 10px;padding:10px 12px;border-radius:10px;background:var(--bg-input);border:1px solid var(--border)">
+        <div class="row-between" style="margin-bottom:6px;gap:8px;flex-wrap:wrap">
+          <span style="font-size:12px;font-weight:650;color:var(--text-muted)">🐾 柴柴桌宠（ChaiChai Pet）跨平台联动配对</span>
+          <div class="row" style="gap:6px">
+            <button class="btn btn-sm" type="button" onclick="loadPetPairToken(this)">查看 / 复制配对令牌</button>
+            <button class="btn btn-sm btn-danger" type="button" onclick="rotatePetPairToken(this)">重置令牌</button>
+          </div>
+        </div>
+        <div style="font-size:11.5px;color:var(--text-dim)">在桌面宠物（macOS / Windows）填入本后台地址与专属 Pet Token（或管理员密码一键配对），即可实时共享 20 套人设、Skill 大脑、联网搜索 3.0 与生物钟心境。</div>
+        <div id="pet-token-box" style="display:none;margin-top:8px;font-size:12px"></div>
+      </div>
       ${mkSwitch('show_sources_footer', '回复末尾附带知识库 / 联网参考来源角标', '方便群友与管理员确认信息出处', s.show_sources_footer)}
     </form>`;
   } else if (state.settingsTab === 'gate') {
@@ -6390,6 +6401,45 @@ async function runWebSearchLiveTest(btn) {
     toast(err.message, 'err');
   } finally {
     if (btn) { btn.disabled = false; btn.textContent = '立即实测搜索'; }
+  }
+}
+
+async function loadPetPairToken(btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '读取中…'; }
+  try {
+    const res = await req('GET', '/api/pet/token-info');
+    const box = document.getElementById('pet-token-box');
+    const url = `${window.location.origin}${BASE_PATH}`;
+    if (box) {
+      box.style.display = 'block';
+      box.innerHTML = `
+        <div style="padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-card);display:flex;flex-direction:column;gap:4px">
+          <div>服务地址：<code>${esc(url)}</code></div>
+          <div>Pet Token：<code>${esc(res.pet_token)}</code></div>
+        </div>`;
+    }
+    if (navigator.clipboard && res.pet_token) {
+      navigator.clipboard.writeText(res.pet_token).catch(() => {});
+      toast('已显示并复制 Pet Token 到剪贴板');
+    }
+  } catch (err) {
+    toast(err.message, 'err');
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = '查看 / 复制配对令牌'; }
+  }
+}
+
+async function rotatePetPairToken(btn) {
+  if (!confirm('确定重置桌宠配对令牌吗？已连接的旧桌宠需要重新填入新令牌。')) return;
+  if (btn) { btn.disabled = true; }
+  try {
+    const res = await req('POST', '/api/pet/token-rotate', {});
+    toast(res.message || '令牌已重置');
+    await loadPetPairToken();
+  } catch (err) {
+    toast(err.message, 'err');
+  } finally {
+    if (btn) { btn.disabled = false; }
   }
 }
 

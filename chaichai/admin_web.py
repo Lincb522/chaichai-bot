@@ -159,6 +159,27 @@ class AdminAuthManager:
         expected = hmac.new(self._session_secret(), payload.encode("utf-8"), hashlib.sha256).hexdigest()
         return hmac.compare_digest(sig, expected)
 
+    def get_or_create_pet_token(self) -> str:
+        tok = str(self.bot.storage.get_kv("pet_api_token", "") or "").strip()
+        if not tok:
+            tok = "ccpet_" + secrets.token_hex(20)
+            self.bot.storage.set_kv("pet_api_token", tok)
+        return tok
+
+    def rotate_pet_token(self) -> str:
+        tok = "ccpet_" + secrets.token_hex(20)
+        self.bot.storage.set_kv("pet_api_token", tok)
+        return tok
+
+    def verify_pet_token(self, candidate: str) -> bool:
+        cand = str(candidate or "").strip()
+        if not cand or len(cand) < 16:
+            return False
+        expected = str(self.bot.storage.get_kv("pet_api_token", "") or "").strip()
+        if not expected:
+            return False
+        return hmac.compare_digest(cand, expected)
+
 
 class ChaiChaiAdminServer(ThreadingHTTPServer):
     allow_reuse_address = True
@@ -248,6 +269,34 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
             return False
         morsel = jar.get(_COOKIE_NAME)
         return bool(morsel and self.server.auth.verify_token(morsel.value))
+
+    def _is_pet_authenticated(self) -> bool:
+        auth_h = str(self.headers.get("Authorization") or "").strip()
+        if auth_h.lower().startswith("bearer "):
+            if self.server.auth.verify_pet_token(auth_h[7:].strip()):
+                return True
+        x_tok = str(self.headers.get("X-Pet-Token") or "").strip()
+        if x_tok and self.server.auth.verify_pet_token(x_tok):
+            return True
+        return self._is_authenticated()
+
+    def _pet_cors_headers(self) -> list[tuple[str, str]]:
+        origin = str(self.headers.get("Origin") or "").strip()
+        if origin and (
+            origin == "null"
+            or origin.startswith(("http://127.0.0.1", "http://localhost", "file://", "app://"))
+        ):
+            return [
+                ("Access-Control-Allow-Origin", origin),
+                ("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Pet-Token, X-Requested-With"),
+                ("Access-Control-Allow-Methods", "GET, POST, OPTIONS"),
+                ("Vary", "Origin"),
+            ]
+        return []
+
+    def do_OPTIONS(self) -> None:
+        hdrs = self._pet_cors_headers()
+        self._send_headers_common(204, "text/plain; charset=utf-8", 0, hdrs)
 
     def _check_csrf(self) -> bool:
         return (self.headers.get(_CSRF_HEADER) or "").strip() == _CSRF_VALUE
@@ -457,8 +506,111 @@ class AdminRequestHandler(BaseHTTPRequestHandler):
             self._send_json(200, {"ok": True, "message": "管理密码已更新"})
             return
 
+        # ── Desktop Pet Companion APIs (/api/pet/*) ──────────
+        if path.startswith("/api/pet/") and path not in {"/api/pet/token-info", "/api/pet/token-rotate"}:
+            cors = self._pet_cors_headers()
+            if method == "POST" and path == "/api/pet/pair":
+                ip = self._client_ip()
+                if not self.server.auth.check_rate_limit(ip):
+                    self._send_json(429, {"ok": False, "error": "失败次数过多，请 5 分钟后再试"}, extra_headers=cors)
+                    return
+                body = self._read_json_body()
+                if self.server.auth.needs_setup():
+                    self._send_json(400, {"ok": False, "error": "服务端尚未初始化后台密码，请先在网页后台设置密码"}, extra_headers=cors)
+                    return
+                if not self.server.auth.verify_password(body.get("password", "")):
+                    self.server.auth.note_failure(ip)
+                    self._send_json(401, {"ok": False, "error": "管理密码错误"}, extra_headers=cors)
+                    return
+                self.server.auth.clear_failures(ip)
+                pet_tok = self.server.auth.get_or_create_pet_token()
+                self._send_json(
+                    200,
+                    {"ok": True, "pet_token": pet_tok, "status": bot.pet_status()},
+                    extra_headers=cors,
+                )
+                return
+
+            if not self._is_pet_authenticated():
+                self._send_json(401, {"ok": False, "error": "桌宠令牌无效或未配对，请重新连接"}, extra_headers=cors)
+                return
+
+            if method == "GET" and path == "/api/pet/status":
+                pid = (qs.get("persona_id") or [""])[0].strip() or None
+                self._send_json(200, {"ok": True, **bot.pet_status(persona_id=pid)}, extra_headers=cors)
+                return
+
+            if method == "POST" and path == "/api/pet/chat":
+                body = self._read_json_body(max_bytes=4 * 1024 * 1024)
+                res = bot.pet_chat(
+                    str(body.get("message") or ""),
+                    history=body.get("history") if isinstance(body.get("history"), list) else None,
+                    persona_id=(str(body.get("persona_id") or "").strip() or None),
+                    use_web=bool(body.get("use_web", True)),
+                    force_web=bool(body.get("force_web", False)),
+                    image_data_url=str(body.get("image_data_url") or ""),
+                )
+                self._send_json(200, res, extra_headers=cors)
+                return
+
+            if method == "POST" and path == "/api/pet/persona":
+                body = self._read_json_body()
+                pid = str(body.get("persona_id") or "").strip()
+                if not pid:
+                    raise ValueError("缺少 persona_id")
+                p = bot.runtime.get_persona(pid)
+                if not p:
+                    raise ValueError(f"未找到人设：{pid}")
+                if bool(body.get("sync_global", False)):
+                    bot.runtime.set_active_persona(pid)
+                self._send_json(200, {"ok": True, "persona": {"id": p["id"], "name": p["name"]}}, extra_headers=cors)
+                return
+
+            if method == "POST" and path == "/api/pet/interact":
+                body = self._read_json_body()
+                res = bot.pet_interact(
+                    str(body.get("action") or "pet"),
+                    persona_id=(str(body.get("persona_id") or "").strip() or None),
+                )
+                self._send_json(200, res, extra_headers=cors)
+                return
+
+            if method == "POST" and path == "/api/pet/skill-run":
+                body = self._read_json_body()
+                sid = int(body.get("skill_id") or 0)
+                slug = str(body.get("slug") or "").strip()
+                sk = bot.storage.get_installed_skill(sid) if sid > 0 else (bot.skill_brain.find_skill_by_name(slug, chat_id=0) if slug else None)
+                if not sk:
+                    raise ValueError("未找到指定 Skill")
+                user_input = str(body.get("input") or "").strip()
+                if not user_input:
+                    raise ValueError("请输入要交给该 Skill 处理的内容")
+                pid = str(body.get("persona_id") or "").strip() or None
+                persona = bot._effective_persona(persona_id_override=pid)
+                res = bot.skill_brain.invoke_skill(
+                    sk,
+                    user_input,
+                    persona_prompt=str((persona or {}).get("tone_prompt") or ""),
+                    speaker_name="桌面主人",
+                )
+                self._send_json(200, res, extra_headers=cors)
+                return
+
+            self._send_json(404, {"ok": False, "error": "未知的桌宠接口"}, extra_headers=cors)
+            return
+
         # Protected APIs
         if not self._require_auth(write=(method != "GET")):
+            return
+
+        if method == "GET" and path == "/api/pet/token-info":
+            tok = self.server.auth.get_or_create_pet_token()
+            self._send_json(200, {"ok": True, "pet_token": tok, "base_path": self.server.base_path})
+            return
+
+        if method == "POST" and path == "/api/pet/token-rotate":
+            tok = self.server.auth.rotate_pet_token()
+            self._send_json(200, {"ok": True, "pet_token": tok, "message": "桌宠配对令牌已重置，旧桌宠需重新填入新令牌"})
             return
 
         # ── 1. Overview ──────────────────────────────────────
